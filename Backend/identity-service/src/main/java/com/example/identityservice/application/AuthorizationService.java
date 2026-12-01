@@ -5,7 +5,6 @@ import com.example.identityservice.api.ApiModels.*;
 import com.example.identityservice.domain.*;
 import com.example.identityservice.infrastructure.*;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import java.time.*;
 import java.util.*;
@@ -23,13 +22,13 @@ public class AuthorizationService {
     public AuthorizationService(IdentityRepository repo, OwnerClient owners) { this.repo=repo; this.owners=owners; }
     public Decision check(Check in) { return evaluate(in,System.nanoTime()+Duration.ofMillis(2500).toNanos()); }
     public FilterResult filter(Filter in) {
-        if(in.resources().stream().map(Resource::id).distinct().count()!=in.resources().size())
+        if(in.resources().stream().map(resource -> resource.id()).distinct().count()!=in.resources().size())
             throw new ApiException(400,"DUPLICATE_RESOURCE","Resource IDs must be unique.");
         long deadline=System.nanoTime()+Duration.ofMillis(2500).toNanos(); var allowed=new ArrayList<UUID>();
         var initial=repo.find(in.subjectId()); String policyVersion=repo.policyVersion();
         for(var resource:in.resources()) if(evaluate(new Check(in.subjectId(),in.action(),resource),deadline).allowed()) allowed.add(resource.id());
         var current=repo.find(in.subjectId());
-        if(!initial.map(User::version).equals(current.map(User::version)) || !policyVersion.equals(repo.policyVersion()))
+        if(!initial.map(user -> user.version()).equals(current.map(user -> user.version())) || !policyVersion.equals(repo.policyVersion()))
             throw new ApiException(503,"IDENTITY_CHANGED_DURING_CHECK","Identity or policy changed during the batch. Retry with current state.");
         return new FilterResult(allowed,policyVersion,Instant.now());
     }

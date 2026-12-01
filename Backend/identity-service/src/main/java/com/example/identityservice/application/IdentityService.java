@@ -123,7 +123,7 @@ public class IdentityService {
             409,"LAST_ADMIN_REQUIRED","At least one active administrator must remain.");
     }
     public static void version(User u, String header) {
-        require(header!=null,428,"PRECONDITION_REQUIRED","If-Match is required.");
+        if(header==null) throw new ApiException(428,"PRECONDITION_REQUIRED","If-Match is required.");
         require(header.matches("\"[0-9]+\""),400,"INVALID_ETAG","If-Match must contain one quoted numeric version.");
         require(header.equals("\""+u.version()+"\""),412,"VERSION_CONFLICT","The user was changed. Fetch the current version.");
     }
