@@ -1,6 +1,6 @@
 # Reporte de cumplimiento SOA: InvestiTrack
 
-Equipo: Monjaras Santana AXel, Najera Rascon Fernando, Aguilar Sifuentes Eduardo, Huerta Centeno Nathan | Repositorio: https://github.com/AxelMS01/InvestiTrack-AI | Rama: <rama> | Commit evaluado: <hash> | Fecha: 2026-12-01
+Equipo: Monjaras Santana Axel, Najera Rascon Fernando, Aguilar Sifuentes Eduardo, Huerta Centeno Nathan | Repositorio: https://github.com/AxelMS01/InvestiTrack-AI | Rama: <rama> | Commit evaluado: <hash> | Fecha: 2026-12-01
 
 ## Arquitectura en una frase
 <qué servicios hay y cómo se comunican>
