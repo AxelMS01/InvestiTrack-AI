@@ -1,6 +1,6 @@
 # Análisis de integración Docker y Cloudflare Tunnel
 
-Este documento conserva el diagnóstico previo a las correcciones. El perfil integrado y sus resultados se describen en el [README raíz](./README.md) y el [informe de resolución](./RESOLUCION_FEEDBACK_PROFESOR.md).
+Este documento conserva el diagnóstico previo a las correcciones. El perfil integrado y sus resultados actuales se describen en el [README raíz](./README.md), la [resolución de pendientes](./RESOLUCION_PENDIENTES.md) y el [registro de pruebas](./RESULTADOS_PRUEBAS_FINALES.md).
 
 **Fecha:** 2026-11-25  
 **Alcance:** auditoría estática y pruebas no destructivas. No se modificó código fuente, no se creó un Compose operativo, no se iniciaron contenedores y no se descargaron imágenes.

@@ -10,6 +10,91 @@ import { NotFoundPage } from './status-pages';
 import { config } from '../lib/config';
 
 type Page = () => Promise<{ Component: ComponentType }>;
+const institutionalAdmin = () => import('../features/admin/institutional-pages');
+const institutionalDocs = () => import('../features/documents/institutional-pages');
+const institutionalReports = () => import('../features/reports/institutional-pages');
+type ProjectSection = Parameters<
+  typeof import('../features/projects/institutional-workspace').InstitutionalProjectWorkspace
+>[0]['section'];
+const projectSection =
+  (section: ProjectSection): Page =>
+  async () => {
+    const { InstitutionalProjectWorkspace } =
+      await import('../features/projects/institutional-workspace');
+    return { Component: () => <InstitutionalProjectWorkspace section={section} /> };
+  };
+const projectPicker =
+  (openSection: 'actividades' | 'hitos' | 'publicaciones'): Page =>
+  async () => {
+    const { InstitutionalProjectsPage } = await institutionalProjects();
+    return { Component: () => <InstitutionalProjectsPage openSection={openSection} /> };
+  };
+const evaluationDetail: Page = async () => ({
+  Component: (await institutionalProposals()).InstitutionalProposalPage,
+});
+const institutionalEvidence: Page = async () => {
+  const { InstitutionalDocumentsPage } = await institutionalDocs();
+  return { Component: () => <InstitutionalDocumentsPage evidenceOnly /> };
+};
+const institutionalProfile: Page = async () => {
+  const { InstitutionalAccountPage } = await institutionalAdmin();
+  return { Component: () => <InstitutionalAccountPage self /> };
+};
+const institutionalRoutes: Record<string, Page> = {
+  usuarios: async () => ({ Component: (await institutionalAdmin()).InstitutionalUsersPage }),
+  'usuarios/nuevo': async () => ({
+    Component: (await institutionalAdmin()).InstitutionalCreateUserPage,
+  }),
+  'usuarios/:id': async () => ({
+    Component: (await institutionalAdmin()).InstitutionalAccountPage,
+  }),
+  'administracion/roles': async () => ({
+    Component: (await institutionalAdmin()).InstitutionalUsersPage,
+  }),
+  'administracion/configuracion': institutionalProfile,
+  'administracion/auditoria': async () => ({
+    Component: (await import('../features/admin/institutional-audit')).InstitutionalAuditPage,
+  }),
+  'evaluaciones/:id/rubrica': evaluationDetail,
+  'evaluaciones/:id/resultados': evaluationDetail,
+  'evaluaciones/:id/decision': evaluationDetail,
+  'proyectos/:id/configuracion': projectSection('configuracion'),
+  'proyectos/:id/colaboradores': projectSection('colaboradores'),
+  'proyectos/:id/seguimiento': projectSection('seguimiento'),
+  'proyectos/:id/actividades': projectSection('actividades'),
+  'proyectos/:id/hitos': projectSection('hitos'),
+  'proyectos/:id/publicaciones': projectSection('publicaciones'),
+  'proyectos/:id/informe-final': projectSection('informe-final'),
+  'proyectos/:id/evidencias': projectSection('actividades'),
+  actividades: projectPicker('actividades'),
+  'actividades/nueva': projectPicker('actividades'),
+  'actividades/hitos': projectPicker('hitos'),
+  'actividades/calendario': async () => ({
+    Component: (await institutionalReports()).InstitutionalDeadlinesPage,
+  }),
+  documentos: async () => ({ Component: (await institutionalDocs()).InstitutionalDocumentsPage }),
+  'documentos/subir': async () => ({
+    Component: (await institutionalDocs()).InstitutionalDocumentUploadPage,
+  }),
+  'documentos/:id': async () => ({
+    Component: (await institutionalDocs()).InstitutionalDocumentDetailPage,
+  }),
+  'documentos/:id/versiones': async () => ({
+    Component: (await institutionalDocs()).InstitutionalDocumentDetailPage,
+  }),
+  'documentos/evidencias': institutionalEvidence,
+  evidencias: institutionalEvidence,
+  'evidencias/nueva': async () => ({
+    Component: (await institutionalDocs()).InstitutionalDocumentUploadPage,
+  }),
+  reportes: async () => ({ Component: (await institutionalReports()).InstitutionalReportsPage }),
+  'reportes/exportacion': async () => ({
+    Component: (await institutionalReports()).InstitutionalReportsPage,
+  }),
+  'reportes/publicaciones': projectPicker('publicaciones'),
+  'reportes/proyectos/:id/informe-final': projectSection('informe-final'),
+  'reportes/proyectos/:id/cierre': projectSection('configuracion'),
+};
 function guarded(path: string, capability: Capability, lazy: Page, demo = false): RouteObject {
   return {
     element: <RequireAuth capability={capability} />,
@@ -17,15 +102,17 @@ function guarded(path: string, capability: Capability, lazy: Page, demo = false)
       {
         path,
         lazy: async () => {
-          const { Component } = await lazy();
+          const institutional = config.demo ? undefined : institutionalRoutes[path];
+          const { Component } = await (institutional ?? lazy)();
           return {
-            Component: demo
-              ? () => (
-                  <DemoOnly>
-                    <Component />
-                  </DemoOnly>
-                )
-              : Component,
+            Component:
+              demo && !institutional
+                ? () => (
+                    <DemoOnly>
+                      <Component />
+                    </DemoOnly>
+                  )
+                : Component,
           };
         },
       },
@@ -172,7 +259,11 @@ export const protectedRoutes: RouteObject[] = [
           workspace('panel/investigador', 'researcher'),
           workspace('panel/evaluador', 'reviewer'),
           workspace('panel/estudiante', 'student'),
-          { path: 'perfil', lazy: async () => ({ Component: (await profile()).ProfilePage }) },
+          {
+            path: 'perfil',
+            lazy: async () =>
+              config.demo ? { Component: (await profile()).ProfilePage } : institutionalProfile(),
+          },
           {
             path: 'notificaciones',
             lazy: async () => {
@@ -254,6 +345,9 @@ export const protectedRoutes: RouteObject[] = [
               ? (await import('../features/projects/project-detail-page')).ProjectDetailPage
               : (await institutionalProjects()).InstitutionalProjectDetailPage,
           })),
+          ...(['actividades', 'hitos', 'publicaciones', 'informe-final'] as const).map((section) =>
+            guarded(`proyectos/:id/${section}`, 'project:read', projectSection(section), true),
+          ),
           guarded(
             'proyectos/nuevo',
             'project:convert',
@@ -265,7 +359,7 @@ export const protectedRoutes: RouteObject[] = [
           ),
           guarded(
             'proyectos/:id/configuracion',
-            'project:update',
+            config.demo ? 'project:update' : 'project:read',
             async () => ({ Component: (await projectWorkspace()).ProjectSettingsPage }),
             true,
           ),
@@ -331,7 +425,7 @@ export const protectedRoutes: RouteObject[] = [
           ),
           guarded(
             'documentos/subir',
-            'document:upload',
+            config.demo ? 'document:upload' : 'document:read',
             async () => ({ Component: (await documents()).DocumentUploadPage }),
             true,
           ),

@@ -13,6 +13,7 @@ export const roleLabels: Record<Role, string> = {
   researcher: 'Investigador',
   reviewer: 'Evaluador',
   student: 'Estudiante',
+  auditor: 'Auditor',
 };
 const academic = ['coordinator', 'researcher'] as const;
 const projectReaders = [...academic, 'student'] as const;
@@ -60,7 +61,7 @@ export const permissions = {
   'user:update': ['admin'],
   'user:deactivate': ['admin'],
   'role:assign': ['admin'],
-  'audit:read': ['admin'],
+  'audit:read': ['admin', 'auditor'],
   'ai:ask': [...projectReaders, 'reviewer'],
 } as const satisfies Record<string, readonly Role[]>;
 

@@ -23,6 +23,11 @@ public class ObjectStorage {
         signer=MinioClient.builder().endpoint(publicEndpoint).credentials(access.isBlank()?"unconfigured":access,secret.isBlank()?"unconfigured":secret).region(region).build();
     }
     public String uploadUrl(String key){return signed(key,Method.PUT,900,Map.of());}
+    public String workerUrl(String key) {
+        try {
+            return client.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder().bucket(bucket).object(key).method(Method.GET).expiry(60).build());
+        } catch (Exception error) { throw unavailable(); }
+    }
     public String downloadUrl(String key,String name){
         String disposition="attachment; filename*=UTF-8''"+java.net.URLEncoder.encode(name,java.nio.charset.StandardCharsets.UTF_8).replace("+","%20");
         return signed(key,Method.GET,60,Map.of("response-content-disposition",disposition,"response-cache-control","private, no-store"));

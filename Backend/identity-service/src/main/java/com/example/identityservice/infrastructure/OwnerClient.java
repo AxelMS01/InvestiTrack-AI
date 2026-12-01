@@ -15,6 +15,8 @@ import java.util.*;
 public class OwnerClient {
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofMillis(300)).followRedirects(HttpClient.Redirect.NEVER).build();
     private final ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Autowired
+    private WorkloadTokens workloadTokens;
     private final Map<String,String> urls;
     private final Map<String,String> tokens;
     public OwnerClient(ObjectMapper json,
@@ -29,7 +31,10 @@ public class OwnerClient {
     }
     public JsonNode context(String owner, String path, long deadlineNanos) {
         String token=tokens.get(owner);
-        if(token==null || token.isBlank()) throw unavailable();
+        if (token == null || token.isBlank()) {
+            if (workloadTokens == null) throw unavailable();
+            token = workloadTokens.accessToken();
+        }
         return get(owner,path,token,deadlineNanos,false);
     }
     public JsonNode visible(String owner, String path, String bearer) {

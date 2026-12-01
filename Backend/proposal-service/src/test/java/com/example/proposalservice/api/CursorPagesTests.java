@@ -22,8 +22,8 @@ class CursorPagesTests {
         assertThrows(ApiException.class,()->CursorPages.page(List.of(),25,null,"secret",Set.of("id")));
     }
     @Test void terminalStatesCannotTransition() {
-        for(var status:List.of(com.example.proposalservice.infraestructure.persistence.ProposalStatus.APPROVED,com.example.proposalservice.infraestructure.persistence.ProposalStatus.REJECTED,com.example.proposalservice.infraestructure.persistence.ProposalStatus.CANCELLED))
-            for(var target:com.example.proposalservice.infraestructure.persistence.ProposalStatus.values())
+        for(var status:List.of(com.example.proposalservice.infrastructure.persistence.ProposalStatus.APPROVED,com.example.proposalservice.infrastructure.persistence.ProposalStatus.REJECTED,com.example.proposalservice.infrastructure.persistence.ProposalStatus.CANCELLED))
+            for(var target:com.example.proposalservice.infrastructure.persistence.ProposalStatus.values())
                 assertFalse(com.example.proposalservice.application.ProposalApplicationService.allowed(status,target));
     }
 }

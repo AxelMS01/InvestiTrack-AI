@@ -1,6 +1,6 @@
 ﻿# Matriz de integración frontend/backend
 
-El navegador usa el prefijo `/api/v1` en el mismo origen que React. Las rutas del Gateway conservan método y ruta. Las colecciones institucionales usan `{ items, page: { limit, nextCursor, hasMore } }`. El cliente procesa el cursor y valida los DTO al recibir JSON. Identity provee los roles, el Gateway y cada propietario validan el Bearer y el acceso al recurso.
+Consulta la [matriz final por operación](../MATRIZ_INTEGRACION_FINAL.md) para el estado y las pruebas. El navegador usa el prefijo `/api/v1` en el mismo origen que React. Las rutas del Gateway conservan método y ruta. El cliente admite las dos formas de cursor de los propietarios y valida los DTO al recibir JSON. Identity provee los roles, el Gateway y cada propietario validan el Bearer y el acceso al recurso.
 
 | Funcionalidad | Método | Endpoint del frontend | Gateway | Backend | DTO y estado |
 | --- | --- | --- | --- | --- | --- |
@@ -20,10 +20,10 @@ El navegador usa el prefijo `/api/v1` en el mismo origen que React. Las rutas de
 | Enviar dictamen | POST | `/proposals/{id}/evaluations/{evaluationId}/submission` | `/api/v1/proposals/{id}/evaluations/{evaluationId}/submission` | ProposalController | Evaluación con estado `SUBMITTED` e `If-Match`. Integrado |
 | Proyectos y detalle | GET | `/projects`, `/projects/{id}` | `/api/v1/projects[/{id}]` | ProjectController | Página o vista con `sourceProposalId`, estado, fechas y `progressPercent`. Integrado |
 | Conversión manual | POST | Pantalla demo | `/api/v1/projects` | ProjectController | `CreateProject`. En el perfil institucional se usa el evento. |
-| Gestión de miembros, actividades, hitos, evidencias y cierre | GET, POST, PATCH, DELETE | Pantallas demo | `/api/v1/projects/{id}/...` | ProjectController | DTO por subrecurso. Integración UI pendiente |
-| Documentos | GET y operaciones de carga, descarga y baja | Adaptador preliminar `/documents[/{id}]`; pantallas demo | `/api/v1/documents[/{id}]` y subrutas | DocumentController | Página y metadatos, URL S3 prefirmada según operación. Integración UI pendiente |
+| Gestión de miembros, actividades, hitos, evidencias y cierre | GET, POST, PATCH, DELETE | `/projects/{id}/...` | `/api/v1/projects/{id}/...` | ProjectController | DTO por subrecurso y control de versiones. Cobertura en la matriz final |
+| Documentos | GET y operaciones de carga, descarga y baja | `/documents[/{id}]`, `/document-uploads` y subrutas | `/api/v1/documents[/{id}]` y subrutas | DocumentController | Página y metadatos, URL S3 prefirmada según operación |
 | Adaptadores preliminares de evaluaciones y actividades | GET | `/evaluations[/{id}]`, `/activities[/{id}]` | — | Recursos anidados en Proposal o Project | Sin consumidores institucionales. Usar las rutas del propietario |
-| Administración de cuentas, auditoría y reportes | GET, POST, PATCH, PUT, DELETE | Pantallas demo | `/api/v1/users/...`, `/api/v1/audit-events/...`, `/api/v1/report-definitions`, `/api/v1/report-jobs/...` | Identity, Audit, Report | Contratos en los OpenAPI de propietario. UI pendiente salvo la lista de usuarios |
+| Administración de cuentas, auditoría y reportes | GET, POST, PATCH, PUT, DELETE | `/users/...`, `/audit-events/...`, `/report-definitions`, `/report-jobs/...` | `/api/v1` y rutas del propietario | Identity, Audit, Report | Contratos en los OpenAPI de propietario. Operaciones y cobertura en la matriz final |
 | IA y notificaciones | GET, POST, PATCH, PUT, DELETE según contrato | Pantallas demo y mensaje de indisponibilidad | `/api/v1/ai/...`, `/api/v1/notifications/...`, `/api/v1/me/notification-preferences` | Planificados | `503 FEATURE_UNAVAILABLE`. Sin reenvío |
 
 Los códigos de backend siguen el formato Problem Details. La interfaz traduce los errores HTTP habituales y conserva su estado para mostrar inicio de sesión, autorización denegada, conflicto o indisponibilidad. El navegador usa cookies de Keycloak para su sesión con el proveedor y envía sólo Bearer a la API.

@@ -1,6 +1,6 @@
 # Análisis de despliegue de InvestiTrack AI en Render Free
 
-Este análisis conserva la evaluación previa a la integración local. El [README raíz](./README.md) describe el Compose y el estado actual. La validación de este cambio se realiza en Docker local.
+Este análisis conserva la evaluación previa a la integración local. El [README raíz](./README.md) describe el Compose actual y la [medición de recursos](./MEDICION_RECURSOS.md) documenta las muestras de Docker local.
 
 **Fecha del análisis:** 2026-11-25  
 **Alcance:** auditoría estática del checkout actual. No se modificaron archivos de aplicación, no se instalaron dependencias y no se realizó ningún despliegue. El único archivo generado/actualizado por esta tarea es este informe.

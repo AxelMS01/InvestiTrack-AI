@@ -1,6 +1,8 @@
 ﻿# Resolución del feedback del profesor
 
-25 de noviembre de 2026 · Validación local de InvestiTrack AI
+25 de noviembre de 2026 · Línea base de la corrección del feedback
+
+La [resolución de pendientes](./RESOLUCION_PENDIENTES.md) actualiza FIX-05, FIX-06 y FIX-08 con la validación ampliada. La [matriz final](./MATRIZ_INTEGRACION_FINAL.md), los [resultados](./RESULTADOS_PRUEBAS_FINALES.md) y las [mediciones](./MEDICION_RECURSOS.md) registran el estado y las pruebas por operación. Los resultados de la primera corrección se conservan abajo como línea base.
 
 El PDF original reconoce la separación de los servicios, sus bases, OpenAPI y comunicación por REST y eventos. La demostración completa era el problema prioritario. La tabla relaciona las seis brechas del PDF y el apartado de demostración con los diez FIX de esta revisión.
 
@@ -47,9 +49,9 @@ La validación usa datos ficticios. Los logs y las comprobaciones de HTTP omiten
 - **Pruebas de código.** Build de React, ESLint, 134 pruebas Vitest con dos workers y pruebas Maven del Gateway en JDK 25 finalizaron correctamente.
 - **Navegador.** Playwright con Edge terminó con `1 passed`. Comprobó `response_type=code` y PKCE S256 en la solicitud a Keycloak, el intercambio de código, `/me`, el cierre de sesión entre roles, la creación y envío de una propuesta, la asignación, el dictamen y la aprobación. En el frontend se abrió el proyecto `20d5c353-bfb5-4cc2-a131-bfd0d802cd42`, generado a partir de la propuesta `a41adcca-2060-4b34-afdc-0a50d650c561`. El observador autenticado recibió la pantalla de acceso restringido al abrir ese mismo proyecto.
 
-## Pendientes
+## Pendientes de la primera corrección
 
-- Implementar servicios de IA y notificaciones, y completar las pantallas y credenciales de trabajo de las operaciones secundarias identificadas en la matriz.
-- Evaluar el registro y descubrimiento dinámico si la rúbrica lo requiere. Unificar `infraestructure.persistence` cuando se pueda validar la suite Java completa del servicio Proposal.
-- Probar por separado el vencimiento forzado y la renovación del token del navegador. La prueba de Edge cubrió el inicio y cierre de sesión entre perfiles.
-- Rotar cualquier credencial reutilizada y acordar por separado el tratamiento del historial si corresponde.
+- IA y notificaciones continúan planificadas. El estado de las operaciones secundarias de los servicios disponibles está en la [matriz final](./MATRIZ_INTEGRACION_FINAL.md).
+- Proposal usa `infrastructure.persistence` y pasó su suite completa. Compose conserva DNS mientras el requerimiento disponible y la topología sigan siendo los actuales.
+- El ciclo de sesión cuenta con pruebas automatizadas nuevas. Consulta el alcance exacto en [resultados](./RESULTADOS_PRUEBAS_FINALES.md).
+- La [rotación coordinada](./RESOLUCION_PENDIENTES.md#rotación-coordinada) cubre credenciales activas o reutilizadas y el tratamiento del historial.

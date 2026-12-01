@@ -31,7 +31,7 @@ public class BoundaryFilter implements WebFilter, Ordered {
         var request = exchange.getRequest().mutate().headers(headers -> {
             headers.set(Problems.CORRELATION, id);
             // Identity is established only by the signed bearer token. Never trust client assertions.
-            List.of("X-User-ID", "X-User-Roles", "X-Roles", "X-Authenticated-User", "X-Auth-Request-User",
+            List.of("X-User-ID", "X-User-Roles", "X-Roles", "X-Authenticated-User", "X-Auth-Request-User", "X-Delegated-Authorization",
                     "X-Forwarded-User", "X-Forwarded-Roles", "Forwarded", "X-Forwarded-For",
                     "X-Forwarded-Host", "X-Forwarded-Port", "X-Forwarded-Proto", "X-Real-IP")
                     .forEach(headers::remove);

@@ -8,10 +8,14 @@ const tokensSchema = z.object({
   refresh_token: z.string().min(1),
   expires_in: z.number().positive(),
 });
-type Session = z.infer<typeof tokensSchema> & { expiresAt: number };
+type Session = z.infer<typeof tokensSchema> & { renewAt: number };
 let session: Session | undefined;
 let refresh: Promise<void> | undefined;
 let timer: number | undefined;
+let generation = 0;
+export const sessionExpiredEvent = 'investitrack:session-expired';
+export const sessionRenewedEvent = 'investitrack:session-renewed';
+export const sessionGeneration = () => generation;
 
 function endpoint(action: string) {
   const issuer = import.meta.env.VITE_OIDC_ISSUER || '/realms/investitrack';
@@ -56,19 +60,21 @@ async function tokenRequest(params: Record<string, string>) {
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw new Error('Keycloak rechazó la sesión. Inicia sesión de nuevo.');
-  const tokens = tokensSchema.parse(await response.json());
+  return tokensSchema.parse(await response.json());
+}
+
+function storeTokens(tokens: z.infer<typeof tokensSchema>) {
+  const lifetime = tokens.expires_in * 1000;
+  const renewIn = Math.max(100, lifetime - Math.min(20000, lifetime / 5));
   session = {
     ...tokens,
     id_token: tokens.id_token ?? session?.id_token,
-    expiresAt: Date.now() + tokens.expires_in * 1000,
+    renewAt: Date.now() + renewIn,
   };
   window.clearTimeout(timer);
-  timer = window.setTimeout(
-    () => {
-      void accessToken().catch(() => undefined);
-    },
-    Math.max(1000, tokens.expires_in * 1000 - 20000),
-  );
+  timer = window.setTimeout(() => {
+    void accessToken().catch(() => undefined);
+  }, renewIn);
 }
 
 export async function completeLogin() {
@@ -83,48 +89,63 @@ export async function completeLogin() {
   if (!pending || params.get('state') !== pending.state || !code || params.has('error')) {
     throw new Error('No se pudo verificar la respuesta de inicio de sesión.');
   }
-  await tokenRequest({
+  clearSession();
+  const login = generation;
+  const tokens = await tokenRequest({
     grant_type: 'authorization_code',
     code,
     code_verifier: pending.verifier,
     redirect_uri: redirectUri(),
   });
+  if (login !== generation) throw new Error('La sesión cambió durante el inicio de sesión.');
+  storeTokens(tokens);
   const target = new URL(pending.from, location.origin);
   return target.origin === location.origin && !target.pathname.startsWith('/auth/')
     ? target.pathname + target.search
     : '/';
 }
 
-export const sessionExpiredEvent = 'investitrack:session-expired';
-
-export function expireSession() {
-  if (!session) return;
+function clearSession() {
+  generation++;
   session = undefined;
+  refresh = undefined;
   window.clearTimeout(timer);
+}
+
+export function expireSession(rejectedToken?: string) {
+  if (!session || (rejectedToken && rejectedToken !== session.access_token)) return;
+  clearSession();
   window.dispatchEvent(new Event(sessionExpiredEvent));
 }
 
-export async function accessToken() {
+export async function accessToken(rejectedToken?: string) {
   if (!session) return undefined;
-  if (session.expiresAt <= Date.now() + 21000) {
-    refresh ??= tokenRequest({ grant_type: 'refresh_token', refresh_token: session.refresh_token })
-      .catch((error: unknown) => {
-        expireSession();
-        throw error;
-      })
-      .finally(() => {
-        refresh = undefined;
-      });
+  const current = generation;
+  if (refresh || session.renewAt <= Date.now() || rejectedToken === session.access_token) {
+    if (!refresh) {
+      refresh = tokenRequest({ grant_type: 'refresh_token', refresh_token: session.refresh_token })
+        .then((tokens) => {
+          if (current === generation) storeTokens(tokens);
+        })
+        .catch((error: unknown) => {
+          if (current === generation) expireSession();
+          throw error;
+        })
+        .finally(() => {
+          if (current === generation) {
+            refresh = undefined;
+            window.dispatchEvent(new Event(sessionRenewedEvent));
+          }
+        });
+    }
     await refresh;
   }
-  return session?.access_token;
+  return current === generation ? session?.access_token : undefined;
 }
 
 export async function endSession() {
-  if (refresh) await refresh.catch(() => undefined);
   const hint = session?.id_token;
-  session = undefined;
-  window.clearTimeout(timer);
+  clearSession();
   sessionStorage.removeItem(transactionKey);
   const url = new URL(endpoint('logout'), location.origin);
   url.search = new URLSearchParams({

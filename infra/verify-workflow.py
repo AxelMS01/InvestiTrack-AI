@@ -1,15 +1,17 @@
 """Run HTTP, persistence and RabbitMQ checks against the local Compose project."""
 
 import argparse
+import base64
+import hashlib
 import json
 import subprocess
 from datetime import date, timedelta
 from pathlib import Path
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "http://localhost:8080"
@@ -30,9 +32,9 @@ with urlopen(request, timeout=10) as response:
 """
 
 
-def credentials():
+def credentials(env_file=ROOT / ".env"):
     return dict(
-        line.split("=", 1) for line in (ROOT / ".env").read_text(encoding="utf-8").splitlines()
+        line.split("=", 1) for line in env_file.read_text(encoding="utf-8").splitlines()
         if line and not line.startswith("#") and "=" in line
     )
 
@@ -61,6 +63,8 @@ def http(url, method="GET", body=None, token=None, version=None, expected=(200,)
         f"{method} {url}: HTTP {status}, esperaba {expected}; "
         f"código: {(parsed or {}).get('code', 'sin código') if isinstance(parsed, dict) else 'sin código'}"
     )
+    if url.startswith(API + "/") and status >= 400:
+        assert "application/problem+json" in content_type and isinstance(parsed, dict), "Falta Problem Details en la respuesta de error."
     print(f"{method} {url.removeprefix(BASE)} {status}", flush=True)
     return parsed
 
@@ -85,8 +89,23 @@ def wait_for(operation, message, seconds=100):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--project", help="Nombre alternativo del proyecto Docker Compose")
+    parser.add_argument("--env-file", type=Path, default=ROOT / ".env", help="Entorno de credenciales a validar")
+    parser.add_argument("--extended", action="store_true", help="Reinicia RabbitMQ y comprueba la proyección en el proyecto aislado")
+    parser.add_argument("--document-id", type=UUID, help="Documento disponible del flujo de Edge para verificar MinIO después de reiniciar")
+    parser.add_argument("--expiry-only", action="store_true", help="Comprueba 401 tras vencer un JWT real. Espera hasta la expiración y el margen de reloj")
     args = parser.parse_args()
-    compose = ["docker", "compose"]
+    if args.expiry_only:
+        token = login("investigador", "LOCAL_RESEARCHER_PASSWORD", credentials(args.env_file))
+        http(API + "/me", token=token)
+        payload = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        delay = max(0, int(claims["exp"] - time()) + 65)
+        print(f"Esperando {delay} s para cubrir la vigencia y el margen de reloj.", flush=True)
+        sleep(delay)
+        http(API + "/me", token=token, expected=(401,))
+        print("El Gateway rechazó el JWT vencido emitido por Keycloak.")
+        return
+    compose = ["docker", "compose", "--env-file", str(args.env_file.resolve())]
     if args.project:
         compose.extend(["-p", args.project])
 
@@ -119,7 +138,7 @@ def main():
     assert "project.dead-letters\tproject.invalid-events\tinvalid" in bindings
     print("Topología RabbitMQ comprobada: exchange, enlace ProposalApproved, cola durable y cola de descarte.")
 
-    secrets = credentials()
+    secrets = credentials(args.env_file)
     researcher = login("investigador", "LOCAL_RESEARCHER_PASSWORD", secrets)
     coordinator = login("coordinacion", "LOCAL_COORDINATOR_PASSWORD", secrets)
     evaluator = login("evaluador", "LOCAL_EVALUATOR_PASSWORD", secrets)
@@ -133,8 +152,12 @@ def main():
         if role == "EVALUATOR":
             evaluator_id = profile["id"]
     http(API + "/me", expected=(401,))
+    workload = http(TOKEN, "POST", {"grant_type": "client_credentials", "client_id": "proposal-service", "client_secret": secrets["PROPOSAL_CLIENT_SECRET"]}, form=True)["access_token"]
+    http(API + "/me", token=workload, expected=(401, 403))
     http(API + "/ai/conversations", token=researcher, expected=(503,))
     http(API + "/notifications", token=researcher, expected=(503,))
+    http(API + "/users?limit=1", token=observer, expected=(403,))
+    http(API + "/audit-events?limit=1", token=observer, expected=(403,))
 
     title = "Integración de propuestas " + str(uuid4())
     area = http(API + "/reference/research-areas", token=researcher)["items"][0]["code"]
@@ -186,8 +209,15 @@ def main():
     assert len(found) == 1 and found[0]["sourceProposalId"] == proposal_id
     project_id = found[0]["id"]
     print(f"ProposalApproved={event_id}, propuesta={proposal_id}, proyecto={project_id}")
+    if args.extended:
+        wait_for(lambda: sql("reporting_db", f"select project_id from project_summary_projection where project_id='{project_id}'") == project_id,
+                 "Report no proyectó el proyecto generado por RabbitMQ")
+        http(API + "/dashboards/projects/" + project_id, token=researcher)
+        print("Proyección persistida en Report y consultada a través del Gateway.")
 
     http(API + "/projects/" + project_id, token=observer, expected=(403, 404))
+    http(API + "/projects/" + project_id, "PATCH", {"title": "Cambio no autorizado"}, observer,
+         found[0]["version"], expected=(403, 404))
     assert http(API + "/projects?" + query, token=observer)["items"] == []
     http(BASE + f"/internal/v1/proposals/{proposal_id}/project-creation-data", token=researcher, expected=(404,))
     internal_status = docker("exec", "-T", "proposal-service", "bash", "-ec",
@@ -208,6 +238,18 @@ def main():
                         "name", "messages_ready", "messages_unacknowledged")
         return any(line.split() == [queue, "0", "0"] for line in result.splitlines())
 
+    if args.extended:
+        docker("restart", "rabbitmq")
+        docker("up", "-d", "--no-build", "--wait")
+
+        def reconnected():
+            consumers = docker("exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "list_queues", "name", "consumers")
+            return any(columns[0] == queue and int(columns[1]) > 0
+                       for line in consumers.splitlines() if len(columns := line.split("\t")) == 2 and columns[1].isdigit())
+
+        wait_for(reconnected, "Project no restableció su consumidor de RabbitMQ")
+        print("RabbitMQ reiniciado y consumidor de Project reconectado.")
+
     docker("run", "--rm", "--no-deps", "-T", "identity-init", "python", "-c", PUBLISH,
            input_text=json.dumps(copies))
     wait_for(acknowledgements, "La cola de proyectos no se vació después de la réplica")
@@ -221,6 +263,28 @@ def main():
     researcher = login("investigador", "LOCAL_RESEARCHER_PASSWORD", secrets)
     assert http(API + "/projects/" + project_id, token=researcher)["id"] == project_id
     print("Persistencia tras reiniciar servicios comprobada.")
+
+    if args.document_id:
+        document_path = API + "/documents/" + str(args.document_id) + "/versions/1/download-authorization"
+        coordinator = login("coordinacion", "LOCAL_COORDINATOR_PASSWORD", secrets)
+        observer = login("observador", "LOCAL_OBSERVER_PASSWORD", secrets)
+        http(document_path, "POST", token=observer, expected=(403, 404))
+
+        def document_hash():
+            deliver = http(document_path, "POST", token=coordinator)["url"]
+            parsed = urlsplit(deliver)
+            assert (parsed.scheme, parsed.hostname, parsed.port) == ("http", "localhost", 9000)
+            try:
+                with urlopen(deliver, timeout=20) as response:
+                    return hashlib.sha256(response.read()).digest()
+            except HTTPError as error:
+                raise AssertionError(f"La descarga firmada devolvió HTTP {error.code}.") from None
+
+        before = document_hash()
+        docker("restart", "minio")
+        docker("up", "-d", "--no-build", "--wait")
+        assert document_hash() == before
+        print("MinIO conserva el archivo y el SHA-256 después del reinicio. Descarga ajena rechazada.")
 
 
 if __name__ == "__main__":

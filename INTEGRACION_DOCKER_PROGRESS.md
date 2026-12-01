@@ -10,3 +10,5 @@
 | Validación | Compose sano, verificador HTTP con entrega duplicada y persistencia, y recorrido con PKCE en Edge completados. Consulta la [evidencia de ejecución](./RESOLUCION_FEEDBACK_PROFESOR.md#evidencia). |
 
 La [matriz de integración](./docs/matriz-integracion-frontend.md) identifica las operaciones del frontend que tienen contrato institucional y las que están pendientes.
+
+La validación ampliada usa `investitrack-final`, un archivo de entorno propio y volúmenes separados. La integración de Identity, Proposal, Project, Document, Report y Audit se amplió con pantallas institucionales. `document-scan` incorpora ClamAV y un consumidor privado de los trabajos de Document. El [registro de pruebas](./RESULTADOS_PRUEBAS_FINALES.md) recoge los comandos y resultados y la [medición](./MEDICION_RECURSOS.md) documenta el costo del perfil opcional.

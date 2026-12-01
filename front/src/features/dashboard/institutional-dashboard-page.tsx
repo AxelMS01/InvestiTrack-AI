@@ -2,6 +2,7 @@
 import type { Role } from '../../types/user';
 import { useAuth } from '../auth/auth-context';
 import { can } from '../auth/model';
+import { ReportingDashboard } from '../reports/institutional-pages';
 
 export function InstitutionalDashboardPage({ roleOverride }: { roleOverride?: Role }) {
   const { user, workspace } = useAuth();
@@ -37,6 +38,14 @@ export function InstitutionalDashboardPage({ roleOverride }: { roleOverride?: Ro
           </Link>
         )}
       </div>
+      {role === 'coordinator' && <ReportingDashboard view="coordinator" />}
+      {(role === 'researcher' || role === 'student') && <ReportingDashboard view="researcher" />}
+      {role === 'reviewer' && <ReportingDashboard view="evaluator" />}
+      {can(role, 'audit:read') && (
+        <Link className="btn-secondary" to="/administracion/auditoria">
+          Auditoría
+        </Link>
+      )}
     </section>
   );
 }

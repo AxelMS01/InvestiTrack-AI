@@ -5,12 +5,16 @@ import {
   institutionalProposalStatus as status,
   workflowApi as api,
   type EvaluationInput,
+  type InstitutionalAssignment,
   type InstitutionalEvaluation,
   type InstitutionalProposal,
 } from '../../api/institutional-workflow.api';
 import { AsyncState, EmptyState } from '../../components/ui';
 import { userRoles } from '../../types/user';
 import { useAuth } from '../auth/auth-context';
+import { CursorNavigation, Field, Form, Select } from '../shared/institutional-ui';
+import { field } from '../shared/institutional-forms';
+import { ProposalResources } from './institutional-resources';
 
 const proposalKey = (id: string) => ['institutional', 'proposal', id];
 const evaluationsKey = (id: string) => ['institutional', 'evaluations', id];
@@ -36,17 +40,48 @@ function useAction<T>(write: (values: T) => Promise<unknown>) {
 }
 
 export function InstitutionalProposalsPage({ evaluations = false }: { evaluations?: boolean }) {
+  const [filters, setFilters] = useState({ q: '', status: '', researchArea: '' });
+  const [cursors, setCursors] = useState<string[]>([]);
   const query = useQuery({
-    queryKey: ['institutional', 'proposals'],
-    queryFn: ({ signal }) => api.proposals(signal),
+    queryKey: ['institutional', 'proposals', filters, evaluations, cursors.at(-1)],
+    queryFn: ({ signal }) =>
+      api.proposalPage(
+        {
+          ...filters,
+          status:
+            filters.status ||
+            (evaluations
+              ? 'SUBMITTED,UNDER_REVIEW,APPROVED,REJECTED,CHANGES_REQUESTED'
+              : undefined),
+          cursor: cursors.at(-1),
+        },
+        signal,
+      ),
   });
   const { user } = useAuth();
-  const proposals = query.data?.filter(
-    (item) => !evaluations || ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED'].includes(item.status),
-  );
+  const proposals = query.data?.items;
   return (
     <section className="space-y-5">
       <h1 className="text-2xl font-semibold">{evaluations ? 'Evaluaciones' : 'Propuestas'}</h1>
+      <Form
+        label="Buscar propuestas"
+        submit={(form) => {
+          setFilters({
+            q: field(form, 'q'),
+            status: field(form, 'status'),
+            researchArea: field(form, 'area'),
+          });
+          setCursors([]);
+        }}
+      >
+        <Field name="q" label="Título o descripción" type="search" />
+        <Select
+          name="status"
+          label="Estado de propuesta"
+          options={Object.entries(status).map(([value, label]) => ({ value, label }))}
+        />
+        <Field name="area" label="Código de área" />
+      </Form>
       {!evaluations && user && userRoles(user).includes('researcher') && (
         <Link className="btn-primary" to="/propuestas/nueva">
           Crear propuesta
@@ -75,6 +110,12 @@ export function InstitutionalProposalsPage({ evaluations = false }: { evaluation
           </li>
         ))}
       </ul>
+      <CursorNavigation
+        previous={Boolean(cursors.length)}
+        next={query.data?.page.nextCursor}
+        goBack={() => setCursors(cursors.slice(0, -1))}
+        goNext={(cursor) => setCursors([...cursors, cursor])}
+      />
     </section>
   );
 }
@@ -110,7 +151,11 @@ export function InstitutionalProposalForm({ editing = false }: { editing?: boole
         researchProblem: value('researchProblem'),
         objectives: [
           { type: 'GENERAL', description: value('objective') },
-          ...(existing?.objectives.filter((item) => item.type === 'SPECIFIC') ?? []),
+          ...value('specific')
+            .split('\n')
+            .map((text) => text.trim())
+            .filter(Boolean)
+            .map((description) => ({ type: 'SPECIFIC' as const, description })),
         ],
         methodology: value('methodology'),
         expectedResults: value('expectedResults'),
@@ -188,6 +233,18 @@ export function InstitutionalProposalForm({ editing = false }: { editing?: boole
             )}
           </label>
         ))}
+        <label className="field-label">
+          Objetivos específicos, uno por línea
+          <textarea
+            name="specific"
+            className="input"
+            rows={3}
+            defaultValue={item?.objectives
+              .filter(({ type }) => type === 'SPECIFIC')
+              .map(({ description }) => description)
+              .join('\n')}
+          />
+        </label>
         <label className="field-label">
           Área de investigación
           <select
@@ -285,6 +342,14 @@ export function InstitutionalProposalPage({ history = false }: { history?: boole
       ) : (
         <>
           <p className="whitespace-pre-wrap">{item.abstract}</p>
+          <ul>
+            {item.objectives.map((objective, index) => (
+              <li key={index}>
+                {objective.type === 'GENERAL' ? 'General' : 'Específico'} · {objective.description}
+              </li>
+            ))}
+          </ul>
+          <ProposalResources item={item} editable={editable && user?.id === item.ownerUserId} />
           <Link className="underline" to={path(id) + '/historial'}>
             Historial
           </Link>
@@ -310,10 +375,13 @@ export function InstitutionalProposalPage({ history = false }: { history?: boole
             </div>
           )}
           <ErrorMessage error={action.error ?? undefined} />
-          {roles.includes('coordinator') &&
-            user &&
-            ['SUBMITTED', 'UNDER_REVIEW'].includes(item.status) && (
-              <Coordination key={item.id} item={item} coordinatorId={user.id} />
+          {roles.includes('coordinator') && user && item.status !== 'DRAFT' && (
+            <Coordination key={item.id} item={item} coordinatorId={user.id} />
+          )}
+          {!roles.includes('coordinator') &&
+            roles.includes('researcher') &&
+            ['APPROVED', 'REJECTED', 'CHANGES_REQUESTED', 'UNDER_REVIEW'].includes(item.status) && (
+              <ReleasedEvaluations proposal={id} />
             )}
           {roles.includes('reviewer') && user && item.status === 'UNDER_REVIEW' && (
             <Review key={item.id} item={item} userId={user.id} />
@@ -344,6 +412,7 @@ function Coordination({
   item: InstitutionalProposal;
   coordinatorId: string;
 }) {
+  const canAssign = ['SUBMITTED', 'UNDER_REVIEW'].includes(item.status);
   const assignments = useQuery({
     queryKey: assignmentsKey(item.id),
     queryFn: ({ signal }) => api.assignments(item.id, signal),
@@ -351,25 +420,63 @@ function Coordination({
   const evaluators = useQuery({
     queryKey: ['institutional', 'evaluators'],
     queryFn: ({ signal }) => api.evaluators(signal),
-    enabled: item.status === 'SUBMITTED',
+    enabled: canAssign,
   });
   const evaluations = useQuery({
     queryKey: evaluationsKey(item.id),
     queryFn: ({ signal }) => api.evaluations(item.id, signal),
-    enabled: item.status === 'UNDER_REVIEW',
+    enabled: item.status !== 'SUBMITTED',
   });
   const assign = useAction((evaluatorId: string) => api.assign(item, evaluatorId));
+  const editAssignment = useAction(
+    ({ assignment, form }: { assignment: InstitutionalAssignment; form: FormData }) =>
+      api.updateAssignment(item.id, assignment, {
+        dueDate: field(form, 'dueDate') || undefined,
+        instructions: field(form, 'instructions'),
+      }),
+  );
+  const revoke = useAction((assignment: InstitutionalAssignment) =>
+    api.revokeAssignment(item.id, assignment),
+  );
   const start = useAction(() => api.transition(item, 'UNDER_REVIEW'));
+  const cancel = useAction((form: FormData) =>
+    api.transition(item, 'CANCELLED', undefined, field(form, 'reason') || undefined),
+  );
   const approve = useAction((form: FormData) =>
-    api.transition(item, 'APPROVED', {
-      coordinatorId,
-      startDate: String(form.get('start') || '') || null,
-      plannedEndDate: String(form.get('end') || ''),
-    }),
+    api.transition(
+      item,
+      'APPROVED',
+      {
+        coordinatorId,
+        startDate: String(form.get('start') || '') || null,
+        plannedEndDate: String(form.get('end') || ''),
+      },
+      field(form, 'reason'),
+    ),
+  );
+  const decide = useAction((form: FormData) =>
+    api.transition(
+      item,
+      field(form, 'decision') === 'REJECTED' ? 'REJECTED' : 'CHANGES_REQUESTED',
+      undefined,
+      field(form, 'reason'),
+    ),
+  );
+  const release = useAction((current: InstitutionalEvaluation) =>
+    api.releaseEvaluation(item.id, current),
   );
   const active =
     assignments.data?.filter(({ status }) => !['REVOKED', 'DECLINED'].includes(status)) ?? [];
   const completed = active.length > 0 && active.every(({ status }) => status === 'COMPLETED');
+  const busy =
+    assign.isPending ||
+    start.isPending ||
+    cancel.isPending ||
+    editAssignment.isPending ||
+    revoke.isPending ||
+    approve.isPending ||
+    decide.isPending ||
+    release.isPending;
   return (
     <div className="space-y-4 rounded-xl border border-line p-4">
       <h2 className="font-semibold">Evaluación de la propuesta</h2>
@@ -380,7 +487,7 @@ function Coordination({
           retry={() => void assignments.refetch()}
         />
       )}
-      {item.status === 'SUBMITTED' && (
+      {canAssign && (
         <>
           {(evaluators.isPending || evaluators.error) && (
             <AsyncState
@@ -414,22 +521,47 @@ function Coordination({
                     ))}
                 </select>
               </label>
-              <button className="btn-secondary" disabled={assign.isPending || start.isPending}>
+              <button className="btn-secondary" disabled={busy}>
                 Asignar evaluador
               </button>
             </form>
           )}
           <p>Asignaciones activas: {active.length}</p>
-          <button
-            className="btn-primary"
-            disabled={!active.length || start.isPending || assign.isPending}
-            onClick={() => start.mutate()}
-          >
-            Iniciar evaluación
-          </button>
+          {active.map((value) => (
+            <AssignmentRow
+              key={`${value.id}:${value.version}`}
+              assignment={value}
+              name={evaluators.data?.find(({ id }) => id === value.evaluatorId)?.displayName}
+              busy={busy}
+              save={(form) => editAssignment.mutate({ assignment: value, form })}
+              revoke={() => revoke.mutate(value)}
+            />
+          ))}
+          {item.status === 'SUBMITTED' && (
+            <>
+              <button
+                className="btn-primary"
+                disabled={!active.length || busy}
+                onClick={() => start.mutate()}
+              >
+                Iniciar evaluación
+              </button>
+              <details>
+                <summary>Cancelar propuesta enviada</summary>
+                <Form
+                  label="Confirmar cancelación"
+                  submit={cancel.mutate}
+                  busy={busy}
+                  error={cancel.error}
+                >
+                  <Field name="reason" label="Motivo de cancelación" maxLength={2000} />
+                </Form>
+              </details>
+            </>
+          )}
         </>
       )}
-      {item.status === 'UNDER_REVIEW' && (
+      {item.status !== 'SUBMITTED' && (
         <>
           {(evaluations.isPending || evaluations.error) && (
             <AsyncState
@@ -441,47 +573,164 @@ function Coordination({
           <ul className="space-y-2">
             {evaluations.data?.map((evaluation) => (
               <li key={evaluation.id} className="rounded-lg border border-line p-3">
-                <p>{evaluationDecision[evaluation.decision ?? ''] || 'Evaluación en curso'}</p>
-                {evaluation.criteria.map((criterion) => (
-                  <p key={criterion.criterionCode}>
-                    {criterion.criterionCode}: {criterion.score}
-                  </p>
-                ))}
-                <p>{evaluation.observations}</p>
-                <p>{evaluation.recommendations}</p>
+                <EvaluationSummary evaluation={evaluation} />
+                {evaluation.status === 'SUBMITTED' && (
+                  <button
+                    className="btn-secondary"
+                    disabled={busy}
+                    onClick={() => release.mutate(evaluation)}
+                  >
+                    Liberar dictamen
+                  </button>
+                )}
               </li>
             ))}
           </ul>
-          {completed ? (
-            <form
-              className="space-y-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                approve.mutate(new FormData(event.currentTarget));
-              }}
-            >
-              <label className="field-label">
-                Inicio del proyecto (opcional)
-                <input className="input" type="date" name="start" />
-              </label>
-              <label className="field-label">
-                Fin previsto del proyecto
-                <input className="input" type="date" name="end" required />
-              </label>
-              <button
-                className="btn-primary"
-                disabled={approve.isPending || Boolean(evaluations.error)}
+          {item.status === 'UNDER_REVIEW' &&
+            (completed ? (
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  approve.mutate(new FormData(event.currentTarget));
+                }}
               >
-                Aprobar propuesta
-              </button>
-            </form>
-          ) : (
-            <p>La aprobación requiere que los evaluadores envíen sus dictámenes.</p>
+                <label className="field-label">
+                  Inicio del proyecto (opcional)
+                  <input className="input" type="date" name="start" />
+                </label>
+                <label className="field-label">
+                  Fin previsto del proyecto
+                  <input className="input" type="date" name="end" required />
+                </label>
+                <Field name="reason" label="Justificación de aprobación" maxLength={2000} />
+                <button className="btn-primary" disabled={busy || Boolean(evaluations.error)}>
+                  Aprobar propuesta
+                </button>
+              </form>
+            ) : (
+              <p>La aprobación requiere que los evaluadores envíen sus dictámenes.</p>
+            ))}
+          {item.status === 'UNDER_REVIEW' && completed && (
+            <Form
+              label="Registrar decisión sin aprobación"
+              submit={decide.mutate}
+              busy={busy}
+              error={decide.error}
+            >
+              <Select
+                name="decision"
+                label="Decisión"
+                options={[
+                  { value: 'CHANGES_REQUESTED', label: 'Solicitar cambios' },
+                  { value: 'REJECTED', label: 'Rechazar' },
+                ]}
+                required
+              />
+              <Field name="reason" label="Motivo de la decisión" required maxLength={2000} />
+            </Form>
           )}
         </>
       )}
-      <ErrorMessage error={assign.error ?? start.error ?? approve.error} />
+      <ErrorMessage
+        error={
+          assign.error ??
+          start.error ??
+          approve.error ??
+          release.error ??
+          editAssignment.error ??
+          revoke.error
+        }
+      />
     </div>
+  );
+}
+
+function AssignmentRow({
+  assignment,
+  name,
+  busy,
+  save,
+  revoke,
+}: {
+  assignment: InstitutionalAssignment;
+  name?: string;
+  busy: boolean;
+  save: (form: FormData) => void;
+  revoke: () => void;
+}) {
+  return (
+    <details className="rounded border border-line p-3">
+      <summary>
+        {name ?? assignment.evaluatorId} · {assignment.status}
+      </summary>
+      {['ASSIGNED', 'ACCEPTED'].includes(assignment.status) && (
+        <Form label="Guardar asignación" submit={save} busy={busy}>
+          <Field
+            name="dueDate"
+            label="Fecha límite del dictamen"
+            type="date"
+            value={assignment.dueDate}
+          />
+          <Field
+            name="instructions"
+            label="Instrucciones de evaluación"
+            value={assignment.instructions}
+            maxLength={5000}
+          />
+        </Form>
+      )}
+      {!['COMPLETED', 'REVOKED'].includes(assignment.status) && (
+        <button className="btn-secondary" disabled={busy} onClick={revoke}>
+          Retirar asignación
+        </button>
+      )}
+    </details>
+  );
+}
+
+function EvaluationSummary({ evaluation }: { evaluation: InstitutionalEvaluation }) {
+  return (
+    <>
+      <p>{evaluationDecision[evaluation.decision ?? ''] || 'Evaluación en curso'}</p>
+      {evaluation.status === 'RELEASED' && <p>Dictamen disponible para participantes.</p>}
+      {evaluation.criteria.map((criterion) => (
+        <p key={criterion.criterionCode}>
+          {criterion.criterionCode}: {criterion.score}
+          {criterion.comment && ` · ${criterion.comment}`}
+        </p>
+      ))}
+      <p>{evaluation.observations}</p>
+      <p>{evaluation.recommendations}</p>
+    </>
+  );
+}
+
+function ReleasedEvaluations({ proposal }: { proposal: string }) {
+  const query = useQuery({
+    queryKey: evaluationsKey(proposal),
+    queryFn: ({ signal }) => api.evaluations(proposal, signal),
+  });
+  if (query.isPending || query.error)
+    return (
+      <AsyncState
+        loading={query.isPending}
+        error={query.error ?? undefined}
+        retry={() => void query.refetch()}
+      />
+    );
+  if (!query.data?.length) return null;
+  return (
+    <section className="space-y-3">
+      <h2 className="font-semibold">Dictámenes disponibles</h2>
+      <ul>
+        {query.data.map((item) => (
+          <li key={item.id}>
+            <EvaluationSummary evaluation={item} />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -519,6 +768,7 @@ function Review({ item, userId }: { item: InstitutionalProposal; userId: string 
       criteria: (criteria.data ?? []).map(({ code }) => ({
         criterionCode: code,
         score: Number(form.get(code)),
+        comment: field(form, `comment-${code}`) || null,
       })),
     };
     const saved = await api.saveEvaluation(item.id, body, current);
@@ -582,6 +832,17 @@ function Review({ item, userId }: { item: InstitutionalProposal; userId: string 
             }
           />
         </label>
+      ))}
+      {criteria.data.map((criterion) => (
+        <Field
+          key={criterion.code}
+          name={`comment-${criterion.code}`}
+          label={`Comentario de ${criterion.name}`}
+          value={
+            current?.criteria.find(({ criterionCode }) => criterionCode === criterion.code)?.comment
+          }
+          maxLength={2000}
+        />
       ))}
       <label className="field-label">
         Dictamen

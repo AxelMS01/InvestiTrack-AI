@@ -2,7 +2,7 @@ package com.example.proposalservice.application;
 
 import com.example.proposalservice.api.*;
 import com.example.proposalservice.api.ApiModels.*;
-import com.example.proposalservice.infraestructure.persistence.*;
+import com.example.proposalservice.infrastructure.persistence.*;
 import jakarta.persistence.*;
 import com.example.proposalservice.infrastructure.*;
 import org.springframework.stereotype.Service;
@@ -412,11 +412,11 @@ public class ProposalApplicationService {
         boolean descending=sort.startsWith("-"); String field=descending?sort.substring(1):sort;
         require(Set.of("id","title","createdAt","updatedAt","submittedAt").contains(field),400,"INVALID_SORT","Unsupported sort field.");
         var params=new LinkedHashMap<String,Object>(); params.put("coordinator",c.coordinator()||c.administrator()); params.put("caller",c.id());params.put("evaluatorRole",c.evaluator());
-        String inactive="a.status not in (com.example.proposalservice.infraestructure.persistence.EvaluatorAssignmentStatus.REVOKED, com.example.proposalservice.infraestructure.persistence.EvaluatorAssignmentStatus.DECLINED) and a.assignedAt>=p.submittedAt";
+        String inactive="a.status not in (com.example.proposalservice.infrastructure.persistence.EvaluatorAssignmentStatus.REVOKED, com.example.proposalservice.infrastructure.persistence.EvaluatorAssignmentStatus.DECLINED) and a.assignedAt>=p.submittedAt";
         var where=new StringBuilder("""
             select p from ProposalEntity p where
             (:coordinator=true or p.ownerUserId=:caller or exists (select r from ProposalResearcherEntity r where r.proposal=p and r.id.userId=:caller)
-            or (:evaluatorRole=true and p.status not in (com.example.proposalservice.infraestructure.persistence.ProposalStatus.DRAFT,com.example.proposalservice.infraestructure.persistence.ProposalStatus.CHANGES_REQUESTED) and exists (select a from EvaluatorAssignmentEntity a where a.proposal=p and a.evaluatorUserId=:caller and
+            or (:evaluatorRole=true and p.status not in (com.example.proposalservice.infrastructure.persistence.ProposalStatus.DRAFT,com.example.proposalservice.infrastructure.persistence.ProposalStatus.CHANGES_REQUESTED) and exists (select a from EvaluatorAssignmentEntity a where a.proposal=p and a.evaluatorUserId=:caller and
             """).append(inactive).append(")))");
         if(q!=null) { where.append(" and (lower(p.title) like :q or lower(p.abstractText) like :q)"); params.put("q","%"+q.toLowerCase(Locale.ROOT)+"%"); }
         if(statuses!=null && !statuses.isEmpty()) { where.append(" and p.status in :statuses"); params.put("statuses",statuses); }

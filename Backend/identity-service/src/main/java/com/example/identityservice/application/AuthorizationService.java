@@ -83,7 +83,7 @@ public class AuthorizationService {
         var node=owners.context("proposal","/internal/v1/proposals/"+r.id()+"/access-context?subjectId="+u.id(),deadline);
         match(node,"proposalId",r.id()); var subject=node.path("subject"); match(subject,"userId",u.id());
         String status=text(node,"status");
-        if(!Set.of("DRAFT","SUBMITTED","UNDER_REVIEW","CHANGES_REQUESTED","APPROVED","REJECTED","WITHDRAWN").contains(status)) throw unavailable();
+        if(!Set.of("DRAFT","SUBMITTED","UNDER_REVIEW","CHANGES_REQUESTED","APPROVED","REJECTED","WITHDRAWN","CANCELLED").contains(status)) throw unavailable();
         boolean allowed=AccessPolicy.proposal(action,status,roles,bool(subject,"isOwner"),bool(subject,"isCollaborator"),bool(subject,"isAssignedEvaluator"));
         return decision(allowed,allowed?"PROPOSAL_ACCESS":"PROPOSAL_ACCESS_DENIED",u.version(),number(node,"accessVersion"));
     }

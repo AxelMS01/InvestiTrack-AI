@@ -2,7 +2,7 @@ package com.example.proposalservice.api;
 
 import com.example.proposalservice.application.ProposalApplicationService;
 import com.example.proposalservice.api.ApiModels.*;
-import com.example.proposalservice.infraestructure.persistence.ProposalStatus;
+import com.example.proposalservice.infrastructure.persistence.ProposalStatus;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;

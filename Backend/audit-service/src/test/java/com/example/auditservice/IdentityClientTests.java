@@ -15,7 +15,7 @@ class IdentityClientTests {
     HttpServer server;ObjectMapper json=new ObjectMapper();IdentityClient client;
     AtomicReference<Map<String,Object>> profile=new AtomicReference<>();AtomicReference<String> auth=new AtomicReference<>();int status=200;
     @BeforeEach void setup() throws Exception {
-        server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/",e->{auth.set(e.getRequestHeaders().getFirst("Authorization"));byte[] bytes=json.writeValueAsBytes(profile.get());e.sendResponseHeaders(status,bytes.length);e.getResponseBody().write(bytes);e.close();});server.start();client=new IdentityClient(json,"http://127.0.0.1:"+server.getAddress().getPort(),"audit-workload");
+        server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/",e->{auth.set(e.getRequestHeaders().getFirst("Authorization"));byte[] bytes=json.writeValueAsBytes(profile.get());e.sendResponseHeaders(status,bytes.length);e.getResponseBody().write(bytes);e.close();});server.start();client=new IdentityClient(json,"http://127.0.0.1:"+server.getAddress().getPort(),"audit-workload",null);
     }
     @AfterEach void close(){server.stop(0);}
     Jwt jwt(UUID id){return Jwt.withTokenValue("signed-user").header("alg","RS256").subject("external-idp-subject").claim("user_id",id.toString()).build();}

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { request } from './http-client';
+import { params, write } from './institutional';
 
 const uuid = z.uuid();
 const version = z.number().int().nonnegative();
@@ -20,6 +21,7 @@ const proposal = z.object({
   ]),
   ownerUserId: uuid,
   researcherIds: z.array(uuid),
+  supportingDocumentIds: z.array(uuid).default([]),
   version,
   abstract: z.string().nullish(),
   researchProblem: z.string().nullish(),
@@ -30,7 +32,14 @@ const proposal = z.object({
   objectives: z.array(objective),
   projectId: uuid.nullish(),
 });
-const assignment = z.object({ id: uuid, evaluatorId: uuid, status: z.string(), version });
+const assignment = z.object({
+  id: uuid,
+  evaluatorId: uuid,
+  status: z.string(),
+  version,
+  dueDate: z.string().nullish(),
+  instructions: z.string().nullish(),
+});
 const decision = z.enum(['APPROVE', 'REQUEST_CHANGES', 'REJECT']);
 const evaluation = z.object({
   id: uuid,
@@ -40,7 +49,9 @@ const evaluation = z.object({
   decision: decision.nullish(),
   observations: z.string().nullish(),
   recommendations: z.string().nullish(),
-  criteria: z.array(z.object({ criterionCode: z.string(), score: z.number() })),
+  criteria: z.array(
+    z.object({ criterionCode: z.string(), score: z.number(), comment: z.string().nullish() }),
+  ),
 });
 const project = z.object({
   id: uuid,
@@ -59,6 +70,7 @@ const history = z.object({ id: uuid, occurredAt: z.string(), eventType: z.string
 
 export type InstitutionalProposal = z.infer<typeof proposal>;
 export type InstitutionalEvaluation = z.infer<typeof evaluation>;
+export type InstitutionalAssignment = z.infer<typeof assignment>;
 export type ProposalInput = {
   title: string;
   abstract: string;
@@ -102,6 +114,8 @@ export async function readAll<T>(path: string, schema: z.ZodType<T>, signal?: Ab
 }
 
 const proposalPath = (id: string) => '/proposals/' + encodeURIComponent(id);
+const assignmentPath = (id: string, assigned: InstitutionalAssignment) =>
+  `${proposalPath(id)}/evaluator-assignments/${assigned.id}`;
 const evaluationPath = (id: string, evaluationId?: string) =>
   proposalPath(id) + '/evaluations' + (evaluationId ? '/' + encodeURIComponent(evaluationId) : '');
 const etag = (value: number) => ({ 'If-Match': `"${value}"` });
@@ -109,6 +123,8 @@ const idempotency = () => ({ 'Idempotency-Key': crypto.randomUUID() });
 
 export const workflowApi = {
   proposals: (signal?: AbortSignal) => readAll('/proposals', proposal, signal),
+  proposalPage: (filters: Record<string, string | undefined>, signal?: AbortSignal) =>
+    request('/proposals' + params(filters), collection(proposal), { signal }),
   proposal: (id: string, signal?: AbortSignal) => request(proposalPath(id), proposal, { signal }),
   history: (id: string, signal?: AbortSignal) =>
     readAll(proposalPath(id) + '/history', history, signal),
@@ -123,11 +139,12 @@ export const workflowApi = {
     current: InstitutionalProposal,
     targetStatus: InstitutionalProposal['status'],
     creationPlan?: { coordinatorId: string; startDate: string | null; plannedEndDate: string },
+    reason?: string,
   ) =>
     request(proposalPath(current.id) + '/transitions', proposal, {
       method: 'POST',
       headers: etag(current.version),
-      body: JSON.stringify({ targetStatus, creationPlan }),
+      body: JSON.stringify({ targetStatus, creationPlan, reason }),
     }),
   evaluators: (signal?: AbortSignal) =>
     readAll('/users?role=EVALUATOR&status=ACTIVE', user, signal),
@@ -139,6 +156,13 @@ export const workflowApi = {
       headers: { ...etag(current.version), ...idempotency() },
       body: JSON.stringify({ evaluatorId }),
     }),
+  updateAssignment: (
+    id: string,
+    assigned: InstitutionalAssignment,
+    body: { dueDate?: string; instructions: string },
+  ) => write(assignmentPath(id, assigned), assignment, 'PATCH', body, assigned.version),
+  revokeAssignment: (id: string, assigned: InstitutionalAssignment) =>
+    write(assignmentPath(id, assigned), z.undefined(), 'DELETE', undefined, assigned.version),
   evaluations: (id: string, signal?: AbortSignal) =>
     readAll(evaluationPath(id), evaluation, signal),
   criteria: (signal?: AbortSignal) => readAll('/evaluation-criteria', criterion, signal),
@@ -153,7 +177,17 @@ export const workflowApi = {
       method: 'POST',
       headers: etag(current.version),
     }),
+  releaseEvaluation: (id: string, current: InstitutionalEvaluation) =>
+    write(
+      evaluationPath(id, current.id) + '/release',
+      evaluation,
+      'POST',
+      undefined,
+      current.version,
+    ),
   projects: (signal?: AbortSignal) => readAll('/projects', project, signal),
+  projectPage: (filters: Record<string, string | undefined>, signal?: AbortSignal) =>
+    request('/projects' + params(filters), collection(project), { signal }),
   project: (id: string, signal?: AbortSignal) =>
     request('/projects/' + encodeURIComponent(id), project, { signal }),
 };

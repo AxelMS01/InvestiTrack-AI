@@ -8,7 +8,7 @@ import { sessionKey, useSession } from '../../api/auth.queries';
 import { AuthContext } from './auth-context';
 import { canCoordinateUnit } from './access-policy';
 import { userRoles, type Role } from '../../types/user';
-import { sessionExpiredEvent } from '../../api/oidc';
+import { sessionExpiredEvent, sessionRenewedEvent } from '../../api/oidc';
 import { ApiError } from '../../api/http-client';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -20,10 +20,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const expire = () => {
       setExpired(true);
       client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'session' });
+      client.getMutationCache().clear();
       client.setQueryData(sessionKey, null);
     };
+    const revalidate = () => {
+      void client.invalidateQueries({ queryKey: sessionKey });
+    };
     window.addEventListener(sessionExpiredEvent, expire);
-    return () => window.removeEventListener(sessionExpiredEvent, expire);
+    window.addEventListener(sessionRenewedEvent, revalidate);
+    return () => {
+      window.removeEventListener(sessionExpiredEvent, expire);
+      window.removeEventListener(sessionRenewedEvent, revalidate);
+    };
   }, [client]);
   useEffect(() => {
     if (!config.demo) return;

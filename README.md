@@ -58,6 +58,9 @@ flowchart LR
     Q --> R
     Q --> A
     D --> O[(MinIO)]
+    Q --> S[Escáner opcional]
+    S --> V[ClamAV]
+    S --> D
     K --> DB[(PostgreSQL con base y rol por servicio)]
     I --> DB
     P --> DB
@@ -82,8 +85,9 @@ flowchart LR
 | Keycloak | 8080 | `keycloak_db` |
 | RabbitMQ | 5672, gestión 15672 | Volumen persistente, exchanges y colas durables |
 | MinIO | 9000, consola 9001 | Volumen persistente y bucket inicializado por `minio-init` |
+| ClamAV y `malware-scanner` | 3310, red interna | Perfil opcional `document-scan`, consumidor RabbitMQ y análisis de versiones |
 
-Compose crea sus redes y proporciona DNS interno. Las referencias entre servicios se configuran con URLs. El registro y descubrimiento dinámico queda pendiente. Los siete servicios Java usan Spring Boot y JDK 25 en sus Dockerfiles. Identity se compila con Gradle Wrapper y los demás con Maven. Cada servicio ejecuta sus migraciones Flyway sobre su base. El script de PostgreSQL crea el rol y la base durante la primera inicialización del volumen y retira el permiso de conexión de `PUBLIC`. Los servicios consumen datos ajenos mediante sus contratos HTTP y eventos.
+Compose proporciona DNS interno por nombre de servicio, por ejemplo `http://project-service:8083`. Las URLs se configuran por entorno. La evidencia de evaluación disponible no exige un registro dinámico. Los siete servicios Java usan Spring Boot y JDK 25 en sus Dockerfiles. Identity se compila con Gradle Wrapper y los demás con Maven. Cada servicio ejecuta sus migraciones Flyway sobre su base. El script de PostgreSQL crea el rol y la base durante la primera inicialización del volumen y retira el permiso de conexión de `PUBLIC`. Los servicios consumen datos ajenos mediante sus contratos HTTP y eventos.
 
 RabbitMQ recibe `proposal.ProposalApproved.v1` en `invesctictrack.domain`. Proposal publica desde su outbox con confirmación, Project registra el inbox y consulta el snapshot aprobado con un JWT de cliente confidencial. Una restricción de unicidad por propuesta y el identificador del evento protegen contra duplicados. MinIO Community y `mc` se compilan desde etiquetas del código oficial porque los registros upstream rechazaron la descarga de las imágenes de Community.
 
@@ -93,15 +97,21 @@ RabbitMQ recibe `proposal.ProposalApproved.v1` en `invesctictrack.domain`. Propo
 | --- | --- |
 | `POSTGRES_ADMIN_PASSWORD`, `*_DB_PASSWORD` | Administrador de PostgreSQL y credenciales independientes de dueño |
 | `KC_BOOTSTRAP_ADMIN_*`, `LOCAL_*_PASSWORD` | Administrador inicial de Keycloak y cuentas ficticias de aplicación |
-| `PROPOSAL_CLIENT_SECRET`, `PROJECT_CLIENT_SECRET` | Acceso interno de los servicios del flujo con client credentials |
+| `IDENTITY_CLIENT_SECRET`, `PROPOSAL_CLIENT_SECRET`, `PROJECT_CLIENT_SECRET`, `DOCUMENT_CLIENT_SECRET`, `REPORT_CLIENT_SECRET`, `AUDIT_CLIENT_SECRET` | Clientes confidenciales de Keycloak. Compose los inyecta en ejecución y el realm asigna audiencias y scopes por cliente |
 | `RABBITMQ_DEFAULT_*`, `MINIO_ROOT_*` | Credenciales locales del broker y almacenamiento |
 | `S3_BUCKET`, `S3_REGION`, `S3_PUBLIC_ENDPOINT` | Bucket `documents`, región `us-east-1` y origen local por defecto |
+| `SCANNER_CLIENT_SECRET`, `SCANNER_CALLBACK_SECRET` | Secreto del cliente de Keycloak del escáner y clave HMAC de los resultados. Usa `--profile document-scan` con un archivo recién generado |
 | `DISABLED_ROUTE_OWNERS`, `AI_SERVICE_URL`, `NOTIFICATION_SERVICE_URL` | `ai,notification` por defecto. Para activar un propietario cuando exista su servicio, indica su URL y retira su nombre de la lista. |
 | `VITE_DEMO_MODE`, `VITE_API_URL` | El build integrado fija `false` y `/api/v1` |
+| `RATE_LIMIT_REQUESTS` | Solicitudes por usuario y minuto en el Gateway. Valor predeterminado de Compose de 120 |
 
 Usa los [contratos](./Backend/.agents/service-contracts.md), la [matriz frontend/backend](./docs/matriz-integracion-frontend.md) y los `openapi.json` bajo `Backend/<servicio>/src/main/resources/`. En cada servicio, `/v3/api-docs` está reservado al acceso interno con alcance de monitoreo. Los Compose individuales mantienen sus propios ejemplos y configuración.
 
 Para explorar la interfaz con datos ficticios fuera de Compose, ejecuta `npm ci` y `npm run dev` desde `front/` con Node.js 22.12 o superior y `VITE_DEMO_MODE=true` en `front/.env.local`.
+
+El perfil `document-scan` analiza los bytes y verifica su SHA-256 antes de marcar la versión como `CLEAN`. El navegador obtiene permisos de carga y descarga por el Gateway y transfiere los archivos a MinIO con URLs prefirmadas. El bucket conserva acceso privado. Con el perfil base, las nuevas cargas quedan pendientes de análisis. Consulta el [procedimiento de validación aislada](./RESULTADOS_PRUEBAS_FINALES.md) y el [procedimiento de rotación](./RESOLUCION_PENDIENTES.md#rotación-coordinada).
+
+En un entorno ya inicializado, Keycloak conserva su realm persistido. Para añadir los clientes confidenciales nuevos a ese entorno, aprovisiónalos con los mapeos y scopes de `infra/keycloak/investitrack-realm.json` y sincroniza sus secretos con los consumidores. Para validar desde cero, genera otro archivo de entorno y usa otro nombre de proyecto Compose.
 
 ## Pruebas, diagnósticos y parada
 
@@ -111,6 +121,8 @@ docker compose ps -a
 docker compose logs --tail 100 keycloak identity-init proposal-service project-service
 docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged
 python infra/verify-workflow.py
+python infra/verify-java.py
+python infra/verify-secrets.py
 npm --prefix front ci
 npm --prefix front test
 npm --prefix front exec -- playwright install chromium
@@ -127,4 +139,4 @@ El verificador HTTP crea datos ficticios, inspecciona las migraciones, vuelve a 
 
 ## Alcance
 
-La integración local cubre el perfil, el flujo de propuestas y evaluaciones, la creación automática y lectura de proyectos y la consulta de usuarios. Document, Report y Audit tienen servicios backend propios. Sus pantallas, trabajadores de documentos y credenciales delegadas para algunos procesos secundarios tienen integración pendiente. IA y notificaciones son servicios planificados y el Gateway responde `503 FEATURE_UNAVAILABLE` en sus rutas desactivadas. La [arquitectura objetivo](./Backend/.agents/backend-architecture.md) incluye módulos y trabajadores adicionales.
+La interfaz institucional conecta perfil y administración de usuarios, propuestas y evaluaciones, ejecución de proyectos, documentos, reportes y auditoría con sus respectivos servicios. La creación de proyectos a partir de una propuesta aprobada ocurre por evento. La [matriz final](./MATRIZ_INTEGRACION_FINAL.md) detalla la evidencia y las operaciones pendientes. IA y notificaciones son servicios planificados. El Gateway responde `503 FEATURE_UNAVAILABLE` en sus rutas desactivadas. La [arquitectura objetivo](./Backend/.agents/backend-architecture.md) incluye módulos y trabajadores adicionales.
