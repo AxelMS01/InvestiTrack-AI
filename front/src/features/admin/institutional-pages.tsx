@@ -26,7 +26,7 @@ const statuses = [
   { value: 'PENDING', label: 'Pendiente' },
 ];
 
-export function InstitutionalUsersPage() {
+export function InstitutionalUsersPage({ roleAssignment = false }: { roleAssignment?: boolean } = {}) {
   const [filters, setFilters] = useState({ q: '', status: '', role: '' });
   const [cursors, setCursors] = useState<string[]>([]);
   const query = useQuery({
@@ -40,10 +40,14 @@ export function InstitutionalUsersPage() {
   });
   return (
     <section className="space-y-5">
-      <h1 className="text-2xl font-semibold">Usuarios</h1>
-      <Link className="btn-primary" to="/usuarios/nuevo">
-        Crear usuario
-      </Link>
+      <h1 className="text-2xl font-semibold">{roleAssignment ? 'Asignación de roles' : 'Usuarios'}</h1>
+      {roleAssignment ? (
+        <p>Selecciona una cuenta para administrar sus roles.</p>
+      ) : (
+        <Link className="btn-primary" to="/usuarios/nuevo">
+          Crear usuario
+        </Link>
+      )}
       <Form
         label="Buscar usuarios"
         submit={(form) => {
@@ -76,6 +80,11 @@ export function InstitutionalUsersPage() {
               {user.email} · {statuses.find(({ value }) => value === user.status)?.label}
             </p>
             <p>{user.roles.join(', ') || 'Sin roles'}</p>
+            {roleAssignment && (
+              <Link className="underline" to={`/usuarios/${user.id}#roles`}>
+                Administrar roles
+              </Link>
+            )}
           </li>
         ))}
       </ul>
@@ -334,15 +343,18 @@ function AccountForm({
             ))}
             <QueryStatus query={roles} />
             {roles.data && (
-              <Form
-                label="Guardar roles"
-                submit={assign.mutate}
-                busy={assign.isPending}
-                error={assign.error}
-              >
-                <RoleChoices roles={roles.data.items} selected={item.roles} />
-                <Field name="reason" label="Motivo del cambio de roles" required maxLength={2000} />
-              </Form>
+              <div id="roles">
+                <h2 className="section-title">Asignación de roles</h2>
+                <Form
+                  label="Guardar roles"
+                  submit={assign.mutate}
+                  busy={assign.isPending}
+                  error={assign.error}
+                >
+                  <RoleChoices roles={roles.data.items} selected={item.roles} />
+                  <Field name="reason" label="Motivo del cambio de roles" required maxLength={2000} />
+                </Form>
+              </div>
             )}
           </>
         )}

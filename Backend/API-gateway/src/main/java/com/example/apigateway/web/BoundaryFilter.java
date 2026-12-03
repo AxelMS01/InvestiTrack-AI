@@ -3,6 +3,7 @@ package com.example.apigateway.web;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.*;
 import reactor.core.publisher.Mono;
@@ -22,7 +23,7 @@ public class BoundaryFilter implements WebFilter, Ordered {
 
     @Override public int getOrder() { return Ordered.HIGHEST_PRECEDENCE; }
 
-    @Override public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+    @Override @NonNull public Mono<Void> filter(@NonNull ServerWebExchange exchange, @NonNull WebFilterChain chain) {
         var ids = exchange.getRequest().getHeaders().get(Problems.CORRELATION);
         String id = ids != null && ids.size() == 1 && ids.getFirst().matches("[A-Za-z0-9._:-]{1,100}")
                 ? ids.getFirst() : UUID.randomUUID().toString();
@@ -38,8 +39,8 @@ public class BoundaryFilter implements WebFilter, Ordered {
         }).build();
         var sanitized = exchange.mutate().request(request).build();
         String path = request.getPath().value();
-        boolean management = request.getLocalAddress() != null
-                && request.getLocalAddress().getPort() == managementPort;
+        var localAddress = request.getLocalAddress();
+        boolean management = localAddress != null && localAddress.getPort() == managementPort;
         if (management ? !path.startsWith("/actuator/") : !path.startsWith("/api/v1/")) {
             return problems.write(sanitized, HttpStatus.NOT_FOUND, "NOT_FOUND", "No public endpoint matches this path.");
         }

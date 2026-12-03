@@ -3,6 +3,7 @@ package com.example.apigateway.web;
 import org.springframework.boot.web.reactive.error.ErrorWebExceptionHandler;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.*;
 import reactor.core.publisher.Mono;
@@ -13,7 +14,7 @@ public class GatewayErrorHandler implements ErrorWebExceptionHandler {
     private final Problems problems;
     public GatewayErrorHandler(Problems problems) { this.problems = problems; }
 
-    @Override public Mono<Void> handle(ServerWebExchange exchange, Throwable error) {
+    @Override @NonNull public Mono<Void> handle(@NonNull ServerWebExchange exchange, @NonNull Throwable error) {
         if (exchange.getResponse().isCommitted()) return Mono.error(error);
         if (error instanceof ResponseStatusException statusException) {
             var status = HttpStatus.resolve(statusException.getStatusCode().value());

@@ -76,7 +76,6 @@ public class Projections {
         String exclude="";if(!seen.isEmpty()){p.put("seen",seen);exclude=" and aggregate_id::text not in (:seen)";}
         store.execute("update projection_state set deleted=true,source_version=:version,received_at=clock_timestamp() where aggregate_type='EVALUATOR_ASSIGNMENT' and state->>'proposalId'=:id and source_version<=:version"+exclude,p);
     }
-    @SuppressWarnings("unchecked")
     public void apply(Map<String,Object> e) {
         validate(e);
         store.execute("""
