@@ -11,6 +11,7 @@ identity	GET	/api/v1/users/{userId}
 identity	PATCH	/api/v1/users/{userId}
 identity	POST	/api/v1/users/{userId}/deactivation
 identity	DELETE	/api/v1/users/{userId}/deactivation
+identity	POST	/api/v1/users/{userId}/password-reset
 identity	GET	/api/v1/users/{userId}/roles
 identity	PUT	/api/v1/users/{userId}/roles
 identity	POST	/api/v1/users/{userId}/roles/{roleCode}

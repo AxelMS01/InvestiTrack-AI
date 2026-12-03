@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { z } from 'zod';
 import { request } from '../../api/http-client';
 import { entityPath, numbered, page, params, write } from '../../api/institutional';
@@ -90,46 +90,83 @@ export function InstitutionalUsersPage() {
 }
 
 export function InstitutionalCreateUserPage() {
-  const go = useNavigate();
+  const [showPassword, setShowPassword] = useState(false);
   const roles = useQuery({
     queryKey: roleKey,
     queryFn: ({ signal }) => request('/roles', page(role), { signal }),
   });
   const create = useSave(usersKey, async (form: FormData) => {
-    const user = await write('/users', account, 'POST', {
-      identitySubject: field(form, 'subject'),
+    const password = String(form.get('temporaryPassword') ?? '');
+    if (!password.trim() || password.length < 8 || password.length > 128)
+      throw new Error('La contraseña temporal debe tener entre 8 y 128 caracteres.');
+    if (!/^[a-zA-Z0-9._@-]+$/.test(field(form, 'username')))
+      throw new Error('El nombre de usuario solo puede contener letras, números y . _ @ -');
+    if (password !== String(form.get('confirmPassword') ?? ''))
+      throw new Error('Las contraseñas no coinciden.');
+    await write('/users', account, 'POST', {
+      username: field(form, 'username'),
       email: field(form, 'email'),
       displayName: field(form, 'name'),
       institutionalId: field(form, 'institutionalId') || null,
-      roles: form.getAll('roles').map(String),
-      status: field(form, 'status'),
+      roles: [field(form, 'role')],
+      temporaryPassword: password,
     });
-    await go(`/usuarios/${user.id}`);
   });
   return (
     <section className="max-w-2xl space-y-4">
       <h1 className="text-2xl font-semibold">Crear usuario</h1>
-      <p>Usa el identificador de sujeto de una cuenta aprovisionada en Keycloak.</p>
+      <p>La persona deberá cambiar la contraseña temporal al iniciar sesión.</p>
       <QueryStatus query={roles} />
-      <Form
-        label="Registrar usuario"
-        submit={create.mutate}
-        busy={create.isPending}
-        error={create.error}
-      >
-        <Field name="subject" label="Sujeto de Keycloak" required maxLength={255} />
-        <Field name="name" label="Nombre" required maxLength={250} />
-        <Field name="email" label="Correo" required type="email" />
-        <Field name="institutionalId" label="Identificador institucional" maxLength={100} />
-        <Select
-          name="status"
-          label="Estado inicial"
-          options={statuses.filter(({ value }) => value !== 'DEACTIVATED')}
-          required
-          value="ACTIVE"
-        />
-        <RoleChoices roles={roles.data?.items ?? []} selected={[]} />
-      </Form>
+      {create.isSuccess ? (
+        <p role="status">
+          La cuenta y el perfil se registraron correctamente.{' '}
+          <Link className="underline" to="/usuarios">
+            Volver a usuarios
+          </Link>
+        </p>
+      ) : (
+        <Form
+          label="Registrar usuario"
+          submit={create.mutate}
+          busy={create.isPending}
+          error={create.error}
+        >
+          <Field name="username" label="Nombre de usuario" required maxLength={255} />
+          <Field name="name" label="Nombre" required maxLength={250} />
+          <Field name="email" label="Correo" required type="email" maxLength={320} />
+          <Field name="institutionalId" label="Identificador institucional" maxLength={100} />
+          <Select
+            name="role"
+            label="Rol"
+            required
+            options={(roles.data?.items ?? [])
+              .filter((item) => item.assignable)
+              .map(({ code, name }) => ({ value: code, label: name }))}
+          />
+          <Field
+            name="temporaryPassword"
+            label="Contraseña temporal"
+            required
+            type={showPassword ? 'text' : 'password'}
+            maxLength={128}
+          />
+          <Field
+            name="confirmPassword"
+            label="Confirmar contraseña"
+            required
+            type={showPassword ? 'text' : 'password'}
+            maxLength={128}
+          />
+          <label className="block">
+            <input
+              type="checkbox"
+              checked={showPassword}
+              onChange={(event) => setShowPassword(event.target.checked)}
+            />{' '}
+            Mostrar contraseñas
+          </label>
+        </Form>
+      )}
     </section>
   );
 }
@@ -234,6 +271,14 @@ function AccountForm({
       item.version,
     );
   });
+  const resetPassword = useSave(usersKey, async (form: FormData) => {
+    const password = String(form.get('temporaryPassword') ?? '');
+    if (!password.trim() || password.length < 8 || password.length > 128)
+      throw new Error('La contraseña temporal debe tener entre 8 y 128 caracteres.');
+    if (password !== String(form.get('confirmPassword') ?? ''))
+      throw new Error('Las contraseñas no coinciden.');
+    await write(`${path}/password-reset`, z.undefined(), 'POST', { temporaryPassword: password }, item.version);
+  });
   const assign = useSave(usersKey, async (form: FormData) => {
     const retained = item.roles.filter(
       (code) => !roles.data?.items.some((value) => value.code === code && value.assignable),
@@ -246,7 +291,7 @@ function AccountForm({
       item.version,
     );
   });
-  const busy = save.isPending || change.isPending || assign.isPending;
+  const busy = save.isPending || change.isPending || assign.isPending || resetPassword.isPending;
   return (
     <div className="space-y-5">
       <p>
@@ -279,6 +324,14 @@ function AccountForm({
                 <Field name="reason" label="Motivo de desactivación" required maxLength={2000} />
               )}
             </Form>
+            {item.status === 'ACTIVE' && (resetPassword.isSuccess ? (
+              <p role="status">Contraseña temporal actualizada. La persona deberá cambiarla al ingresar.</p>
+            ) : (
+              <Form label="Restablecer contraseña" submit={resetPassword.mutate} busy={resetPassword.isPending} error={resetPassword.error}>
+                <Field name="temporaryPassword" label="Contraseña temporal" type="password" required maxLength={128} />
+                <Field name="confirmPassword" label="Confirmar contraseña" type="password" required maxLength={128} />
+              </Form>
+            ))}
             <QueryStatus query={roles} />
             {roles.data && (
               <Form

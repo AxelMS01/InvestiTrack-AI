@@ -1180,6 +1180,25 @@
         }
       }
     },
+    "/api/v1/users/{id}/password-reset": {
+      "post": {
+        "summary": "Set a temporary password and revoke sessions",
+        "operationId": "post__api_v1_users_id_password_reset",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "If-Match", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["temporaryPassword"], "properties": {
+            "temporaryPassword": {"type": "string", "format": "password", "writeOnly": true, "minLength": 8, "maxLength": 128}
+          }
+        }}}},
+        "responses": {
+          "204": {"description": "Password reset and sessions revoked"},
+          "503": {"description": "Reset outcome may be uncertain; session revocation is retried"}
+        }
+      }
+    },
     "/api/v1/users/{id}/deactivation": {
       "post": {
         "summary": "Deactivate account with reason",
@@ -2599,10 +2618,11 @@
       "CreateUser": {
         "type": "object",
         "properties": {
-          "identitySubject": {
+          "username": {
             "type": "string",
             "maxLength": 255,
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9._@-]+$"
           },
           "institutionalId": {
             "type": "string",
@@ -2618,39 +2638,29 @@
             "minLength": 1,
             "maxLength": 250
           },
-          "givenName": {
+          "temporaryPassword": {
             "type": "string",
-            "maxLength": 150
-          },
-          "familyName": {
-            "type": "string",
-            "maxLength": 150
-          },
-          "locale": {
-            "type": "string",
-            "maxLength": 20
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "ACTIVE",
-              "PENDING"
-            ],
-            "default": "ACTIVE"
+            "format": "password",
+            "writeOnly": true,
+            "minLength": 8,
+            "maxLength": 128
           },
           "roles": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "maxItems": 100,
+            "minItems": 1,
+            "maxItems": 1,
             "uniqueItems": true
           }
         },
         "required": [
-          "identitySubject",
+          "username",
           "email",
-          "displayName"
+          "displayName",
+          "temporaryPassword",
+          "roles"
         ],
         "additionalProperties": false
       },

@@ -60,9 +60,9 @@ def main():
         current = request(IDENTITY + "/users?" + query, token=token)["items"]
         if any(account["email"] == user["email"] for account in current):
             continue
-        request(IDENTITY + "/users", {
-            "identitySubject": user["id"], "email": user["email"],
-            "displayName": user["firstName"] + " Local", "status": "ACTIVE",
+        request(IDENTITY + "/users/import-existing", {
+            "username": user["username"], "email": user["email"],
+            "displayName": user["firstName"] + " Local",
             "roles": user["realmRoles"],
         }, token, "local-seed-" + user["id"])
     print("Cuentas locales aprovisionadas en Identity.")

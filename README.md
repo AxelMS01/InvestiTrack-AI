@@ -11,6 +11,8 @@ Desde la raíz del clon:
 ```sh
 python infra/init-env.py
 docker compose config --quiet
+docker compose up -d --wait postgres keycloak
+docker compose --profile keycloak-setup run --rm keycloak-admin-init
 docker compose up --build -d --wait
 docker compose ps -a
 ```

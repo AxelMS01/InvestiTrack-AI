@@ -112,6 +112,33 @@ services:
     restart: unless-stopped
     mem_limit: 1152m
 
+  keycloak-admin-init:
+    image: python:3.13-alpine
+    profiles: [keycloak-setup]
+    command: ["python", "/opt/local/setup-user-admin.py"]
+    environment:
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?Run infra/init-env.py to add KEYCLOAK_ADMIN_CLIENT_SECRET}
+      KEYCLOAK_SETUP_ADMIN_USERNAME: ${KEYCLOAK_SETUP_ADMIN_USERNAME:-${KC_BOOTSTRAP_ADMIN_USERNAME}}
+      KEYCLOAK_SETUP_ADMIN_PASSWORD: ${KEYCLOAK_SETUP_ADMIN_PASSWORD:-${KC_BOOTSTRAP_ADMIN_PASSWORD}}
+    volumes:
+      - ./infra/keycloak/setup-user-admin.py:/opt/local/setup-user-admin.py:ro
+    depends_on:
+      keycloak: {condition: service_healthy}
+    networks: [backend]
+
+  identity-creation-check:
+    image: python:3.13-alpine
+    profiles: [creation-test]
+    command: ["python", "/opt/local/verify-user-creation.py"]
+    environment:
+      ALLOW_TEST_USER_CREATION: "true"
+      LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:?Set LOCAL_ADMIN_PASSWORD}
+      LOCAL_RESEARCHER_PASSWORD: ${LOCAL_RESEARCHER_PASSWORD:?Set LOCAL_RESEARCHER_PASSWORD}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?Set KEYCLOAK_ADMIN_CLIENT_SECRET}
+    volumes:
+      - ./infra/keycloak/verify-user-creation.py:/opt/local/verify-user-creation.py:ro
+    networks: [backend]
+
   identity-service:
     build: ./Backend/identity-service
     environment:
@@ -123,6 +150,10 @@ services:
       OIDC_JWK_SET_URI: http://keycloak:8080/realms/investitrack/protocol/openid-connect/certs
       WORKLOAD_TOKEN_URI: http://keycloak:8080/realms/investitrack/protocol/openid-connect/token
       WORKLOAD_CLIENT_SECRET: ${IDENTITY_CLIENT_SECRET:-}
+      KEYCLOAK_ADMIN_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN_REALM: investitrack
+      KEYCLOAK_ADMIN_CLIENT_ID: identity-user-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?Run infra/init-env.py to add KEYCLOAK_ADMIN_CLIENT_SECRET}
       PROJECT_SERVICE_URL: http://project-service:8083
       PROPOSAL_SERVICE_URL: http://proposal-service:8082
       DOCUMENT_SERVICE_URL: http://document-service:8084

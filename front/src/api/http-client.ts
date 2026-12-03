@@ -75,11 +75,19 @@ export async function apiResponse(path: string, init?: RequestInit): Promise<Res
           })
           .safeParse(await response.json().catch(() => undefined))
       : undefined;
-    throw new ApiError(
-      response.status,
-      messages[response.status] ?? 'No fue posible completar la solicitud. Inténtalo de nuevo.',
-      problem?.success ? problem.data.code : undefined,
-    );
+    const code = problem?.success ? problem.data.code : undefined;
+    const message =
+      response.status === 503 && code === 'PASSWORD_RESET_UNCERTAIN'
+        ? 'No se pudo confirmar si la contraseña cambió. El cierre de sesiones se reintentará; verifica antes de repetir.'
+        : response.status === 503 && code === 'KEYCLOAK_SYNC_PENDING'
+        ? 'El perfil se actualizó; la sincronización de la cuenta sigue pendiente y se reintentará automáticamente. Actualiza la página.'
+        : response.status === 409 && code === 'IDENTITY_CONFLICT'
+        ? 'Ya existe una cuenta o perfil con ese usuario, correo o identificador institucional.'
+        : response.status === 422 && code === 'KEYCLOAK_INVALID_USER'
+          ? 'Los datos o la contraseña no cumplen la política de cuentas. Revísalos e inténtalo de nuevo.'
+          : (messages[response.status] ??
+            'No fue posible completar la solicitud. Inténtalo de nuevo.');
+    throw new ApiError(response.status, message, code);
   }
   return response;
 }

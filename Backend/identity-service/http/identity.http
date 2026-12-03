@@ -12,11 +12,12 @@ Idempotency-Key: provision-researcher-001
 Content-Type: application/json
 
 {
-  "identitySubject": "institutional-researcher-subject",
+  "username": "researcher",
   "institutionalId": "A01234567",
   "email": "researcher@university.example",
   "displayName": "Researcher",
-  "roles": ["RESEARCHER"]
+  "roles": ["RESEARCHER"],
+  "temporaryPassword": "{{temporaryPassword}}"
 }
 
 ### Update your profile using the ETag from GET /me
