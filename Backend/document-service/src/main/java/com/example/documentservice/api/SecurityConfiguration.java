@@ -70,13 +70,13 @@ public class SecurityConfiguration {
                             boolean projectDelegation=path.endsWith("/reference-validation")||(path.contains("/holds/")&&r.getMethod().equals("PUT"));
                             boolean delegated=path.endsWith("/source-validation")||projectDelegation;
                             valid=valid&&client!=null&&allowed.contains(client);
-                            if(valid&&delegated&&client.equals(jwt.getSubject())) {
+                            if(valid&&delegated&&Objects.equals(client,jwt.getSubject())) {
                                 Jwt user = forwardUserToken && projectDelegation && "project-execution-service".equals(client)
                                     ? delegatedUser(r,decoder,audience) : null;
                                 valid=user!=null;
                                 if(valid)r.setAttribute(DELEGATED_USER_ATTRIBUTE,user);
                             } else {
-                                valid=valid&&(delegated?jwt.getClaimAsString("user_id")!=null:client.equals(jwt.getSubject()));
+                                valid=valid&&(delegated?jwt.getClaimAsString("user_id")!=null:Objects.equals(client,jwt.getSubject()));
                             }
                             String expected=path.endsWith("/access-context")?"identity-service":path.endsWith("/scan-results")?"malware-scanner":path.endsWith("/extractions")?"text-extractor":path.contains("/holds/")||path.endsWith("/reference-validation")?"project-service":"ai-service";
                             if(path.contains("/processing-jobs/"))valid=valid&&Set.of("malware-scanner","text-extractor").contains(client);

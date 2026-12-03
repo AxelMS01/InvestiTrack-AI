@@ -59,7 +59,7 @@ public class Rebuilds {
                             if(candidate.get("assignmentId").toString().equals(item.get("aggregateId").toString()))assignment=new LinkedHashMap<>(candidate);
                         }
                         boolean deleted=assignment==null;
-                        if(deleted)assignment=map("proposalId",proposalId);
+                        if(assignment==null)assignment=map("proposalId",proposalId);
                         else for(String field:List.of("proposalId","proposalTitle","proposalStatus","researchAreaCode","updatedAt"))assignment.put(field,root.get(field));
                         enriched.add(map("aggregateType","EVALUATOR_ASSIGNMENT","aggregateId",item.get("aggregateId"),"aggregateVersion",proposal.get("aggregateVersion"),"state",assignment,"deleted",deleted));
                     }
@@ -83,7 +83,7 @@ public class Rebuilds {
             int total=count;
             tx.executeWithoutResult(status->{
                 store.lock("projection-swap");var p=map("job",id,"types",types(projection));String restriction="";
-                if(scope!=null){p.put("ids",scope.stream().map(UUID::toString).toList());restriction=" and state->>'projectId' in (:ids)";}
+                if(scope!=null){p.put("ids",scope.stream().map(projectId -> projectId.toString()).toList());restriction=" and state->>'projectId' in (:ids)";}
                 // Reconcile concurrent events and tombstones before an atomic replacement.
                 store.execute("""
                     insert into rebuild_stage(job_id,aggregate_type,aggregate_id,source_version,state,deleted)

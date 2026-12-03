@@ -48,9 +48,10 @@ const institutionalRoutes: Record<string, Page> = {
   'usuarios/:id': async () => ({
     Component: (await institutionalAdmin()).InstitutionalAccountPage,
   }),
-  'administracion/roles': async () => ({
-    Component: (await institutionalAdmin()).InstitutionalUsersPage,
-  }),
+  'administracion/roles': async () => {
+    const { InstitutionalUsersPage } = await institutionalAdmin();
+    return { Component: () => <InstitutionalUsersPage roleAssignment /> };
+  },
   'administracion/configuracion': institutionalProfile,
   'administracion/auditoria': async () => ({
     Component: (await import('../features/admin/institutional-audit')).InstitutionalAuditPage,

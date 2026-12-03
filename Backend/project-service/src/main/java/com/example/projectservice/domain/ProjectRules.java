@@ -3,6 +3,7 @@ package com.example.projectservice.domain;
 import java.math.*;
 import java.time.LocalDate;
 import java.util.*;
+import com.example.projectservice.api.ApiException;
 import static com.example.projectservice.api.ApiException.require;
 
 public final class ProjectRules {
@@ -24,7 +25,7 @@ public final class ProjectRules {
         require(!Set.of("CLOSED","CANCELLED").contains(status),409,"PROJECT_NOT_EDITABLE","Closed and cancelled projects cannot be changed.");
     }
     public static void etag(String header,long version) {
-        require(header!=null,428,"IF_MATCH_REQUIRED","Supply the current ETag in If-Match.");
+        if(header==null)throw new ApiException(428,"IF_MATCH_REQUIRED","Supply the current ETag in If-Match.");
         require(header.matches("\"[1-9][0-9]*\""),400,"INVALID_IF_MATCH","If-Match must contain one quoted numeric version.");
         require(header.equals("\""+version+"\""),412,"STALE_VERSION","The resource changed. Retrieve its current ETag.");
     }

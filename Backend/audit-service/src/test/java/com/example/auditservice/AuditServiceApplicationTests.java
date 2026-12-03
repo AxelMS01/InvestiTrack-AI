@@ -3,7 +3,6 @@ package com.example.auditservice;
 import com.example.auditservice.api.*;
 import com.example.auditservice.api.ApiModels.*;
 import com.example.auditservice.application.*;
-import com.example.auditservice.domain.AuditRules;
 import com.example.auditservice.infrastructure.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,7 +85,7 @@ class AuditServiceApplicationTests {
     @Test void malformedUnsupportedAndSpoofedEventsDoNotAppendAnything(){
         long ceiling=queries.ceiling();var e=envelope(UUID.randomUUID(),1);e.put("producer","document-service");assertThatThrownBy(()->ingestion.consume(json.writeValueAsBytes(e),"project.ProjectProgressChanged.v1")).isInstanceOf(ApiException.class);
         e.put("producer","project-execution-service");e.put("eventVersion",2);assertThatThrownBy(()->ingestion.consume(json.writeValueAsBytes(e),"project.ProjectProgressChanged.v1")).isInstanceOf(ApiException.class);
-        e.put("eventVersion",1);((Map<String,Object>)e.get("data")).put("projectId",UUID.randomUUID().toString());assertThatThrownBy(()->ingestion.consume(json.writeValueAsBytes(e),"project.ProjectProgressChanged.v1")).isInstanceOf(ApiException.class);
+        e.put("eventVersion",1);e.put("data",map("projectId",UUID.randomUUID().toString(),"progress",42.5));assertThatThrownBy(()->ingestion.consume(json.writeValueAsBytes(e),"project.ProjectProgressChanged.v1")).isInstanceOf(ApiException.class);
         assertThatThrownBy(()->ingestion.consume(new byte[256*1024+1],"project.ProjectProgressChanged.v1")).isInstanceOf(ApiException.class);assertThat(queries.ceiling()).isEqualTo(ceiling);
     }
     @Test void databaseRejectsUpdateDeleteAndTruncateAndChainDetectsChanges(){
@@ -137,7 +136,7 @@ class AuditServiceApplicationTests {
     }
     @Test void internalHttpInputIsBoundedAndCannotAttestForeignResources() throws Exception {
         String huge="{\"metadata\":{\"text\":\""+"x".repeat(256*1024)+"\"}}";
-        mvc.perform(post("/internal/v1/audit-events").with(workload("document-service")).contentType("application/json").content(huge)).andExpect(status().isPayloadTooLarge());
+        mvc.perform(post("/internal/v1/audit-events").with(workload("document-service")).contentType("application/json").content(huge)).andExpect(status().isContentTooLarge());
         mvc.perform(post("/internal/v1/audit-events").with(workload("identity-service")).contentType("application/json").content(json.writeValueAsString(input(UUID.randomUUID(),Map.of())))).andExpect(status().isForbidden());
     }
 }

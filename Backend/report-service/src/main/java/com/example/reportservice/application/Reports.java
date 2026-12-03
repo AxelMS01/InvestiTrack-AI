@@ -20,7 +20,6 @@ public class Reports {
     private final Queries queries;
     private final RemoteServices remote;
     public Reports(ReportStore store,Queries queries,RemoteServices remote){this.store=store;this.queries=queries;this.remote=remote;}
-    @SuppressWarnings("unchecked")
     public List<Map<String,Object>> definitions(Caller caller) {
         var rows=store.query("select * from report_definition where active order by code",Map.of());
         rows.removeIf(d->((List<?>)d.get("allowedRoles")).stream().noneMatch(r->caller.roles().contains(r.toString())));
@@ -82,8 +81,7 @@ public class Reports {
     private Map<String,Object> publicJob(Map<String,Object> row) {
         var result=new LinkedHashMap<>(row);result.remove("artifact");result.remove("resourceIds");return result;
     }
-    @SuppressWarnings("unchecked")
-    private Set<UUID> scope(Map<String,Object> job) {var ids=new HashSet<UUID>();for(Object id:(List<Object>)job.get("resourceIds"))ids.add(UUID.fromString(id.toString()));return ids;}
+    private Set<UUID> scope(Map<String,Object> job) {var ids=new HashSet<UUID>();for(Object id:(List<?>)job.get("resourceIds"))ids.add(UUID.fromString(id.toString()));return ids;}
     private void revalidate(Caller caller,Map<String,Object> job) {
         definition(caller,job.get("reportCode").toString());var ids=scope(job);
         require(remote.allowed(caller,"PROJECT",ids).containsAll(ids),403,"REPORT_ACCESS_REVOKED","Current project access no longer permits this report. Generate a new report.");
