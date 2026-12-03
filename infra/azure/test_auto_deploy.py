@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 import auto_deploy as deploy
 
@@ -81,6 +82,7 @@ class CheckTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(deploy, 'STATE', Path(tmp)), \
+             patch.object(deploy.shutil, 'disk_usage', return_value=SimpleNamespace(free=20 * 1024**3)), \
              patch.object(deploy, 'run', side_effect=fake_run), \
              patch.object(deploy, 'verify_ci'), \
              patch.object(deploy.subprocess, 'run'), \
@@ -114,6 +116,7 @@ class CheckTests(unittest.TestCase):
             calls.append(['recreate', service])
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(deploy, 'STATE', Path(tmp)), \
+             patch.object(deploy.shutil, 'disk_usage', return_value=SimpleNamespace(free=20 * 1024**3)), \
              patch.object(deploy, 'run', side_effect=fake_run), \
              patch.object(deploy, 'verify_ci'), \
              patch.object(deploy.subprocess, 'run'), \
