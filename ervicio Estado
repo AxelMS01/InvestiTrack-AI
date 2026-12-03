@@ -1,0 +1,26 @@
+warning: in the working copy of '.env.example', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Backend/identity-service/.env.example', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'front/src/api/http-client.test.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'front/src/api/http-client.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'front/src/features/admin/institutional-pages.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'infra/init-env.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'infra/keycloak/provision-users.py', LF will be replaced by CRLF the next time Git touches it
+ .env.example                                       |  1 [32m+[m
+ Backend/identity-service/.env.example              |  4 [32m+[m
+ Backend/identity-service/README.md                 |  2 [32m+[m[31m-[m
+ Backend/identity-service/http/identity.http        |  5 [32m+[m[31m-[m
+ .../com/example/identityservice/api/ApiModels.java | 14 [32m+++[m[31m-[m
+ .../identityservice/api/IdentityController.java    | 10 [32m++[m[31m-[m
+ .../application/IdentityService.java               | 30 [32m++[m[31m-----[m
+ .../src/main/resources/application.properties      |  4 [32m+[m
+ .../src/main/resources/openapi.json                | 37 [32m++++[m[31m-----[m
+ .../IdentityServiceApplicationTests.java           | 44 [32m++++++++++[m[31m-[m
+ README.md                                          |  2 [32m+[m
+ docker-compose.yml                                 | 31 [32m++++++++[m
+ front/src/api/http-client.test.ts                  | 19 [32m+++++[m
+ front/src/api/http-client.ts                       | 14 [32m++[m[31m--[m
+ front/src/features/admin/institutional-pages.tsx   | 91 [32m+++++++++++++++[m[31m-------[m
+ infra/init-env.py                                  | 13 [32m+++[m[31m-[m
+ infra/keycloak/provision-users.py                  |  6 [32m+[m[31m-[m
+ 17 files changed, 231 insertions(+), 96 deletions(-)
