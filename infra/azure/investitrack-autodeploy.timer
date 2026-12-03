@@ -1,0 +1,12 @@
+[Unit]
+Description=Check the InvestiTrack deployment branch
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+RandomizedDelaySec=20s
+Persistent=true
+Unit=investitrack-autodeploy.service
+
+[Install]
+WantedBy=timers.target

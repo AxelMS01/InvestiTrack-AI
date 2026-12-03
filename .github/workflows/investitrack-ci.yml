@@ -1,0 +1,72 @@
+name: InvestiTrack CI
+
+on:
+  pull_request:
+    branches: [deploy/azure]
+  push:
+    branches: [deploy/azure]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: front
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [API-gateway, identity-service, proposal-service, project-service, document-service, report-service, audit-service]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Test identity
+        if: matrix.service == 'identity-service'
+        working-directory: Backend/identity-service
+        run: chmod +x gradlew && ./gradlew test --no-daemon
+      - name: Test Maven service
+        if: matrix.service != 'identity-service'
+        working-directory: Backend/${{ matrix.service }}
+        run: mvn --batch-mode test
+
+  deployment-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s infra/azure -p 'test_*.py'
+      - run: python3 -m unittest discover -s infra/keycloak -p 'test_*.py'
+
+  required-check:
+    name: investitrack-ci
+    if: always()
+    needs: [frontend, backend, deployment-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every test job to pass
+        env:
+          FRONTEND: ${{ needs.frontend.result }}
+          BACKEND: ${{ needs.backend.result }}
+          DEPLOYMENT: ${{ needs.deployment-tests.result }}
+        run: test "$FRONTEND" = success && test "$BACKEND" = success && test "$DEPLOYMENT" = success
