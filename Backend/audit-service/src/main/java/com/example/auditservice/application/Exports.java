@@ -1,6 +1,5 @@
 package com.example.auditservice.application;
 
-import com.example.auditservice.api.*;
 import com.example.auditservice.api.ApiModels.*;
 import com.example.auditservice.domain.*;
 import com.example.auditservice.infrastructure.*;

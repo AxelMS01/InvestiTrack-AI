@@ -7,8 +7,95 @@ import type { Role } from '../types';
 import { ForbiddenPage } from '../features/auth/forbidden-page';
 import { DemoOnly } from '../features/shared/workflow-ui';
 import { NotFoundPage } from './status-pages';
+import { config } from '../lib/config';
 
 type Page = () => Promise<{ Component: ComponentType }>;
+const institutionalAdmin = () => import('../features/admin/institutional-pages');
+const institutionalDocs = () => import('../features/documents/institutional-pages');
+const institutionalReports = () => import('../features/reports/institutional-pages');
+type ProjectSection = Parameters<
+  typeof import('../features/projects/institutional-workspace').InstitutionalProjectWorkspace
+>[0]['section'];
+const projectSection =
+  (section: ProjectSection): Page =>
+  async () => {
+    const { InstitutionalProjectWorkspace } =
+      await import('../features/projects/institutional-workspace');
+    return { Component: () => <InstitutionalProjectWorkspace section={section} /> };
+  };
+const projectPicker =
+  (openSection: 'actividades' | 'hitos' | 'publicaciones'): Page =>
+  async () => {
+    const { InstitutionalProjectsPage } = await institutionalProjects();
+    return { Component: () => <InstitutionalProjectsPage openSection={openSection} /> };
+  };
+const evaluationDetail: Page = async () => ({
+  Component: (await institutionalProposals()).InstitutionalProposalPage,
+});
+const institutionalEvidence: Page = async () => {
+  const { InstitutionalDocumentsPage } = await institutionalDocs();
+  return { Component: () => <InstitutionalDocumentsPage evidenceOnly /> };
+};
+const institutionalProfile: Page = async () => {
+  const { InstitutionalAccountPage } = await institutionalAdmin();
+  return { Component: () => <InstitutionalAccountPage self /> };
+};
+const institutionalRoutes: Record<string, Page> = {
+  usuarios: async () => ({ Component: (await institutionalAdmin()).InstitutionalUsersPage }),
+  'usuarios/nuevo': async () => ({
+    Component: (await institutionalAdmin()).InstitutionalCreateUserPage,
+  }),
+  'usuarios/:id': async () => ({
+    Component: (await institutionalAdmin()).InstitutionalAccountPage,
+  }),
+  'administracion/roles': async () => {
+    const { InstitutionalUsersPage } = await institutionalAdmin();
+    return { Component: () => <InstitutionalUsersPage roleAssignment /> };
+  },
+  'administracion/configuracion': institutionalProfile,
+  'administracion/auditoria': async () => ({
+    Component: (await import('../features/admin/institutional-audit')).InstitutionalAuditPage,
+  }),
+  'evaluaciones/:id/rubrica': evaluationDetail,
+  'evaluaciones/:id/resultados': evaluationDetail,
+  'evaluaciones/:id/decision': evaluationDetail,
+  'proyectos/:id/configuracion': projectSection('configuracion'),
+  'proyectos/:id/colaboradores': projectSection('colaboradores'),
+  'proyectos/:id/seguimiento': projectSection('seguimiento'),
+  'proyectos/:id/actividades': projectSection('actividades'),
+  'proyectos/:id/hitos': projectSection('hitos'),
+  'proyectos/:id/publicaciones': projectSection('publicaciones'),
+  'proyectos/:id/informe-final': projectSection('informe-final'),
+  'proyectos/:id/evidencias': projectSection('actividades'),
+  actividades: projectPicker('actividades'),
+  'actividades/nueva': projectPicker('actividades'),
+  'actividades/hitos': projectPicker('hitos'),
+  'actividades/calendario': async () => ({
+    Component: (await institutionalReports()).InstitutionalDeadlinesPage,
+  }),
+  documentos: async () => ({ Component: (await institutionalDocs()).InstitutionalDocumentsPage }),
+  'documentos/subir': async () => ({
+    Component: (await institutionalDocs()).InstitutionalDocumentUploadPage,
+  }),
+  'documentos/:id': async () => ({
+    Component: (await institutionalDocs()).InstitutionalDocumentDetailPage,
+  }),
+  'documentos/:id/versiones': async () => ({
+    Component: (await institutionalDocs()).InstitutionalDocumentDetailPage,
+  }),
+  'documentos/evidencias': institutionalEvidence,
+  evidencias: institutionalEvidence,
+  'evidencias/nueva': async () => ({
+    Component: (await institutionalDocs()).InstitutionalDocumentUploadPage,
+  }),
+  reportes: async () => ({ Component: (await institutionalReports()).InstitutionalReportsPage }),
+  'reportes/exportacion': async () => ({
+    Component: (await institutionalReports()).InstitutionalReportsPage,
+  }),
+  'reportes/publicaciones': projectPicker('publicaciones'),
+  'reportes/proyectos/:id/informe-final': projectSection('informe-final'),
+  'reportes/proyectos/:id/cierre': projectSection('configuracion'),
+};
 function guarded(path: string, capability: Capability, lazy: Page, demo = false): RouteObject {
   return {
     element: <RequireAuth capability={capability} />,
@@ -16,15 +103,17 @@ function guarded(path: string, capability: Capability, lazy: Page, demo = false)
       {
         path,
         lazy: async () => {
-          const { Component } = await lazy();
+          const institutional = config.demo ? undefined : institutionalRoutes[path];
+          const { Component } = await (institutional ?? lazy)();
           return {
-            Component: demo
-              ? () => (
-                  <DemoOnly>
-                    <Component />
-                  </DemoOnly>
-                )
-              : Component,
+            Component:
+              demo && !institutional
+                ? () => (
+                    <DemoOnly>
+                      <Component />
+                    </DemoOnly>
+                  )
+                : Component,
           };
         },
       },
@@ -33,8 +122,13 @@ function guarded(path: string, capability: Capability, lazy: Page, demo = false)
 }
 
 const dashboard = async () => ({
-  Component: (await import('../features/dashboard/dashboard-page')).DashboardPage,
+  Component: config.demo
+    ? (await import('../features/dashboard/dashboard-page')).DashboardPage
+    : (await import('../features/dashboard/institutional-dashboard-page'))
+        .InstitutionalDashboardPage,
 });
+const institutionalProposals = () => import('../features/proposals/institutional-pages');
+const institutionalProjects = () => import('../features/projects/institutional-pages');
 const proposalForm = () => import('../features/proposals/proposal-create-page');
 const proposalDetail = () => import('../features/proposals/proposal-detail-page');
 const evaluations = () => import('../features/evaluations/evaluations-page');
@@ -166,50 +260,64 @@ export const protectedRoutes: RouteObject[] = [
           workspace('panel/investigador', 'researcher'),
           workspace('panel/evaluador', 'reviewer'),
           workspace('panel/estudiante', 'student'),
-          { path: 'perfil', lazy: async () => ({ Component: (await profile()).ProfilePage }) },
+          {
+            path: 'perfil',
+            lazy: async () =>
+              config.demo ? { Component: (await profile()).ProfilePage } : institutionalProfile(),
+          },
           {
             path: 'notificaciones',
-            lazy: async () => ({ Component: (await profile()).NotificationsPage }),
+            lazy: async () => {
+              const { NotificationsPage } = await profile();
+              return {
+                Component: () => (
+                  <DemoOnly>
+                    <NotificationsPage />
+                  </DemoOnly>
+                ),
+              };
+            },
           },
           guarded('propuestas', 'proposal:read', async () => ({
-            Component: (await import('../features/proposals/proposals-page')).ProposalsPage,
+            Component: config.demo
+              ? (await import('../features/proposals/proposals-page')).ProposalsPage
+              : (await institutionalProposals()).InstitutionalProposalsPage,
           })),
-          guarded(
-            'propuestas/nueva',
-            'proposal:create',
-            async () => ({ Component: (await proposalForm()).ProposalCreatePage }),
-            true,
-          ),
+          guarded('propuestas/nueva', 'proposal:create', async () => ({
+            Component: config.demo
+              ? (await proposalForm()).ProposalCreatePage
+              : (await institutionalProposals()).InstitutionalProposalForm,
+          })),
           guarded('propuestas/:id', 'proposal:read', async () => ({
-            Component: (await proposalDetail()).ProposalDetailPage,
+            Component: config.demo
+              ? (await proposalDetail()).ProposalDetailPage
+              : (await institutionalProposals()).InstitutionalProposalPage,
           })),
-          guarded(
-            'propuestas/:id/editar',
-            'proposal:update',
-            async () => ({ Component: (await proposalForm()).ProposalEditPage }),
-            true,
-          ),
-          guarded('propuestas/:id/historial', 'proposal:read', async () => ({
-            Component: (await proposalDetail()).ProposalHistoryPage,
+          guarded('propuestas/:id/editar', 'proposal:update', async () => {
+            if (config.demo) return { Component: (await proposalForm()).ProposalEditPage };
+            const { InstitutionalProposalForm } = await institutionalProposals();
+            return { Component: () => <InstitutionalProposalForm editing /> };
+          }),
+          guarded('propuestas/:id/historial', 'proposal:read', async () => {
+            if (config.demo) return { Component: (await proposalDetail()).ProposalHistoryPage };
+            const { InstitutionalProposalPage } = await institutionalProposals();
+            return { Component: () => <InstitutionalProposalPage history /> };
+          }),
+          guarded('propuestas/:id/revision', 'proposal:submit', async () => ({
+            Component: config.demo
+              ? (await proposalDetail()).ProposalReviewPage
+              : (await institutionalProposals()).InstitutionalProposalPage,
           })),
-          guarded(
-            'propuestas/:id/revision',
-            'proposal:submit',
-            async () => ({ Component: (await proposalDetail()).ProposalReviewPage }),
-            true,
-          ),
-          guarded(
-            'evaluaciones',
-            'evaluation:read',
-            async () => ({ Component: (await evaluations()).EvaluationsPage }),
-            true,
-          ),
-          guarded(
-            'evaluaciones/asignar',
-            'evaluation:assign',
-            async () => ({ Component: (await evaluations()).EvaluationAssignmentPage }),
-            true,
-          ),
+          guarded('evaluaciones', 'evaluation:read', async () => {
+            if (config.demo) return { Component: (await evaluations()).EvaluationsPage };
+            const { InstitutionalProposalsPage } = await institutionalProposals();
+            return { Component: () => <InstitutionalProposalsPage evaluations /> };
+          }),
+          guarded('evaluaciones/asignar', 'evaluation:assign', async () => ({
+            Component: config.demo
+              ? (await evaluations()).EvaluationAssignmentPage
+              : (await institutionalProposals()).InstitutionalProposalsPage,
+          })),
           guarded(
             'evaluaciones/:id/rubrica',
             'evaluation:create',
@@ -229,11 +337,18 @@ export const protectedRoutes: RouteObject[] = [
             true,
           ),
           guarded('proyectos', 'project:read', async () => ({
-            Component: (await import('../features/projects/projects-page')).ProjectsPage,
+            Component: config.demo
+              ? (await import('../features/projects/projects-page')).ProjectsPage
+              : (await institutionalProjects()).InstitutionalProjectsPage,
           })),
           guarded('proyectos/:id', 'project:read', async () => ({
-            Component: (await import('../features/projects/project-detail-page')).ProjectDetailPage,
+            Component: config.demo
+              ? (await import('../features/projects/project-detail-page')).ProjectDetailPage
+              : (await institutionalProjects()).InstitutionalProjectDetailPage,
           })),
+          ...(['actividades', 'hitos', 'publicaciones', 'informe-final'] as const).map((section) =>
+            guarded(`proyectos/:id/${section}`, 'project:read', projectSection(section), true),
+          ),
           guarded(
             'proyectos/nuevo',
             'project:convert',
@@ -245,7 +360,7 @@ export const protectedRoutes: RouteObject[] = [
           ),
           guarded(
             'proyectos/:id/configuracion',
-            'project:update',
+            config.demo ? 'project:update' : 'project:read',
             async () => ({ Component: (await projectWorkspace()).ProjectSettingsPage }),
             true,
           ),
@@ -311,7 +426,7 @@ export const protectedRoutes: RouteObject[] = [
           ),
           guarded(
             'documentos/subir',
-            'document:upload',
+            config.demo ? 'document:upload' : 'document:read',
             async () => ({ Component: (await documents()).DocumentUploadPage }),
             true,
           ),

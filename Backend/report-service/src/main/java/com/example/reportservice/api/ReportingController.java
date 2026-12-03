@@ -63,7 +63,7 @@ public class ReportingController {
         return Map.of("items",items);
     }
     private void filters(Map<String,String> f,Set<String> allowed) {
-        require(allowed.containsAll(f.keySet())&&f.values().stream().noneMatch(String::isBlank),400,"INVALID_FILTER","Unsupported or empty filter.");
+        require(allowed.containsAll(f.keySet())&&f.values().stream().noneMatch(value -> value.isBlank()),400,"INVALID_FILTER","Unsupported or empty filter.");
         for(String key:List.of("from","to"))if(f.containsKey(key))LocalDate.parse(f.get(key));
         if(f.containsKey("from")&&f.containsKey("to"))require(f.get("from").compareTo(f.get("to"))<=0,400,"INVALID_DATE_RANGE","from must not exceed to.");
         for(String key:List.of("coordinatorId","projectId","responsibleUserId"))if(f.containsKey(key))UUID.fromString(f.get(key));

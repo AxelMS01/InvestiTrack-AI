@@ -1,5 +1,11 @@
 # Backend Architecture — Research Project Management Platform
 
+## Current implementation and target design
+
+The local Compose profile contains Gateway, Identity, Proposal, Project, Document, Report and Audit. It also starts React, PostgreSQL, RabbitMQ, Keycloak and MinIO. Each service connects to its own database with its own PostgreSQL role. Keycloak has a separate database. Configurable URLs and Compose DNS resolve service names within the project network. Dynamic registration remains an option for a deployment topology that requires it.
+
+The optional `document-scan` profile consumes Document Service scan requests from RabbitMQ, downloads a private MinIO URL, compares the checksum, invokes ClamAV and submits a signed result to Document Service. Other document processing workers, AI Assistant and Notification remain planned. The sections below describe that target architecture. The future AI and Notification Gateway routes return `503`. See the [current inventory](../../README.md) and [frontend integration matrix](../../MATRIZ_INTEGRACION_FINAL.md).
+
 ## 1. Architectural direction
 
 Use a small set of domain-oriented Spring Boot microservices behind a single API Gateway. Each service owns its data and exposes contracts through REST APIs and asynchronous domain events.

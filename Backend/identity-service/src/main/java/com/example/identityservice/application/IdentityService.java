@@ -8,7 +8,6 @@ import com.example.identityservice.infrastructure.*;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.*;
@@ -20,8 +19,7 @@ import static com.example.identityservice.api.ApiException.require;
 public class IdentityService {
     private final IdentityRepository repo;
     private final DomainEvents events;
-    private final ObjectMapper json;
-    public IdentityService(IdentityRepository repo, DomainEvents events, ObjectMapper json) { this.repo=repo; this.events=events; this.json=json; }
+    public IdentityService(IdentityRepository repo, DomainEvents events) { this.repo=repo; this.events=events; }
     public User caller(Jwt jwt) {
         var u=repo.subject(jwt.getSubject()).orElseThrow(() -> new ApiException(403,"USER_MAPPING_REQUIRED","The institutional subject has not been provisioned."));
         require(u.active(),403,"ACCOUNT_INACTIVE","The application account is not active.");
@@ -45,34 +43,18 @@ public class IdentityService {
         if(administrator(actor)||actor.id().equals(id)) return repo.view(repo.user(id));
         lookup(actor); var u=repo.user(id); return new LookupUser(u.id(),u.institutionalId(),u.displayName());
     }
-    public UserView provision(User actor, CreateUser in, String key) {
+    public UserView provision(User actor, ImportUser in, String identitySubject) {
         repo.lockWrites(); activeActor(actor); admin(repo.user(actor.id()));
-        String hash=sha(json.writeValueAsString(in));
-        if(key!=null) {
-            require(!key.isBlank() && key.length()<=200,400,"INVALID_IDEMPOTENCY_KEY","Idempotency-Key must contain 1 to 200 characters.");
-            var saved=repo.db().sql("select request_hash,response_body from idempotency_record where caller_id=:a and operation='CREATE_USER' and idempotency_key=:k and expires_at>:t")
-                .param("a",actor.id().toString()).param("k",key).param("t",java.sql.Timestamp.from(Instant.now())).query((r,n)->Map.of("hash",r.getString(1),"body",r.getString(2))).optional();
-            if(saved.isPresent()) {
-                require(saved.get().get("hash").equals(hash),409,"IDEMPOTENCY_CONFLICT","The idempotency key was used with a different request.");
-                return json.readValue(saved.get().get("body"),UserView.class);
-            }
-            repo.db().sql("delete from idempotency_record where caller_id=:a and operation='CREATE_USER' and idempotency_key=:k")
-                .param("a",actor.id().toString()).param("k",key).update();
-        }
-        var roles=in.roles()==null?List.<String>of():in.roles(); repo.validateRoles(roles);
-        var status=in.status()==null?Status.ACTIVE:in.status();
-        require(status!=Status.DEACTIVATED,422,"INVALID_INITIAL_STATUS","New accounts must be ACTIVE or PENDING.");
+        var roles=in.roles(); repo.validateRoles(roles);
+        var status=Status.ACTIVE;
         var now=Instant.now();
-        var u=new User(UUID.randomUUID(),in.identitySubject().trim(),blank(in.institutionalId()),in.email().trim(),in.displayName().trim(),
-            blank(in.givenName()),blank(in.familyName()),status,blank(in.locale()),null,now,actor.id(),now,actor.id(),1);
+        var u=new User(UUID.randomUUID(),identitySubject,blank(in.institutionalId()),in.email().trim(),in.displayName().trim(),
+            null,null,status,null,null,now,actor.id(),now,actor.id(),1);
         repo.insert(u); repo.assign(u.id(),roles,actor.id(),"Initial provisioning");
         repo.history(u.id(),null,status,"Initial provisioning",actor.id());
         events.user("UserCreated",u,"USER",actor.id().toString());
         if(!roles.isEmpty()) events.user("UserRolesChanged",u,"USER",actor.id().toString());
         var view=repo.view(u);
-        if(key!=null) repo.db().sql("insert into idempotency_record values(:a,'CREATE_USER',:k,:h,:b,:id,:t,:e)")
-            .param("a",actor.id().toString()).param("k",key).param("h",hash).param("b",json.writeValueAsString(view))
-            .param("id",u.id()).param("t",java.sql.Timestamp.from(now)).param("e",java.sql.Timestamp.from(now.plus(Duration.ofHours(24)))).update();
         return view;
     }
     public UserView patch(User actor, UUID id, PatchUser in, String match, boolean self) {
@@ -100,6 +82,10 @@ public class IdentityService {
         repo.db().sql("update app_user set status=:s,version=version+1,updated_at=:t,updated_by=:a where id=:id")
             .param("s",target.name()).param("t",java.sql.Timestamp.from(Instant.now())).param("a",actor.id()).param("id",id).update();
         repo.history(id,u.status(),target,reason,actor.id()); var next=repo.user(id);
+        repo.db().sql("""
+            insert into keycloak_state_sync(user_id,desired_active) values(:id,:active)
+            on conflict(user_id) do update set desired_active=excluded.desired_active,last_attempt_at=null
+            """).param("id",id).param("active",active).update();
         events.user(active?"UserReactivated":"UserDeactivated",next,"USER",actor.id().toString()); return repo.view(next);
     }
     public UserView roles(User actor, UUID id, List<String> requested, String reason, String match, String add, String remove) {
@@ -123,7 +109,7 @@ public class IdentityService {
             409,"LAST_ADMIN_REQUIRED","At least one active administrator must remain.");
     }
     public static void version(User u, String header) {
-        require(header!=null,428,"PRECONDITION_REQUIRED","If-Match is required.");
+        if(header==null) throw new ApiException(428,"PRECONDITION_REQUIRED","If-Match is required.");
         require(header.matches("\"[0-9]+\""),400,"INVALID_ETAG","If-Match must contain one quoted numeric version.");
         require(header.equals("\""+u.version()+"\""),412,"VERSION_CONFLICT","The user was changed. Fetch the current version.");
     }

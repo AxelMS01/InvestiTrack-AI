@@ -1,6 +1,6 @@
 package com.example.proposalservice.api;
 
-import com.example.proposalservice.infraestructure.persistence.*;
+import com.example.proposalservice.infrastructure.persistence.*;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;

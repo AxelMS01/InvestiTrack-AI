@@ -105,7 +105,7 @@ public class Processing {
         require((client.equals("malware-scanner")&&job.get("jobType").equals("MALWARE_SCAN"))||(client.equals("text-extractor")&&job.get("jobType").equals("TEXT_EXTRACTION")),403,"FORBIDDEN","The worker cannot access this job.");
         require("PENDING".equals(job.get("status")),409,"JOB_COMPLETED","The job is already completed.");
         if(client.equals("text-extractor"))documents.current(doc,version);
-        var result=map("documentVersion",version.get("versionNumber"),"sha256",version.get("sha256"),"url",storage.downloadUrl(version.get("storageKey").toString(),version.get("originalFileName").toString()),"expiresAt",Instant.now().plusSeconds(60));
+        var result=map("documentVersion",version.get("versionNumber"),"sha256",version.get("sha256"),"url",storage.workerUrl(version.get("storageKey").toString()),"expiresAt",Instant.now().plusSeconds(60));
         if(client.equals("text-extractor"))result.put("contentRef","extractions/"+jobId+".json");return result;
     }
     private Map<String,Object> matching(UUID jobId,Map<String,Object> version,String type,String hash){var job=store.row("document_processing_job",jobId,true);require(version.get("id").equals(job.get("documentVersionId"))&&type.equals(job.get("jobType"))&&hash.equals(version.get("sha256")),409,"PROCESSING_JOB_MISMATCH","The job, version and checksum must match.");return job;}

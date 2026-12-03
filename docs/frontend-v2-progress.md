@@ -1,5 +1,7 @@
 # Progreso del frontend V2
 
+Este documento conserva el alcance de la demostración V2. La [matriz final de integración](../MATRIZ_INTEGRACION_FINAL.md) registra las operaciones institucionales actuales y los contratos que siguen pendientes.
+
 El paquete `InvescticTrack_Entregable_Tecnico_v2.zip` se encontró en Descargas. Se revisaron el README, la matriz RBAC, la extensión OpenAPI y ambos SQL como especificación. Los archivos SQL se consultaron sin ejecutarlos.
 
 El punto de partida ya admite cinco roles, navegación contextual y caché por sesión. La incorporación anterior permitía la membresía directa del estudiante, la evaluación existente se limita a propuestas y la evidencia se modelaba como archivo de actividad. El repositorio incluye ahora `Backend/proposal-service` con controladores para propuestas, evaluaciones de propuestas, catálogo y referencias internas. Su contrato usa JWT institucional, UUID, paginación y ETag. Las rutas de la extensión V2 siguen pendientes como servicios reales.

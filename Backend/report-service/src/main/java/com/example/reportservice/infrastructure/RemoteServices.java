@@ -16,6 +16,8 @@ import static com.example.reportservice.api.ApiException.*;
 public class RemoteServices {
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofMillis(300)).followRedirects(HttpClient.Redirect.NEVER).build();
     private final ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Autowired
+    private WorkloadTokens workloadTokens;
     private final Map<String,String> urls,tokens;
     public RemoteServices(ObjectMapper json,
         @Value("${report.identity.url}") String identity,@Value("${report.identity.token}") String identityToken,
@@ -66,7 +68,12 @@ public class RemoteServices {
         return workload(owner,"GET","/internal/v1/projection-snapshots?projection="+projection+"&limit=100"+(cursor==null?"":"&cursor="+URLEncoder.encode(cursor,java.nio.charset.StandardCharsets.UTF_8)),null);
     }
     private Map<String,Object> workload(String owner,String method,String path,Object body) {
-        var token=tokens.get(owner);if(token.isBlank())throw unavailable();return call(owner,method,path,body,token);
+        var token=tokens.get(owner);
+        if (token == null || token.isBlank()) {
+            if (workloadTokens == null) throw unavailable();
+            token = workloadTokens.accessToken();
+        }
+        return call(owner,method,path,body,token);
     }
     @SuppressWarnings("unchecked")
     private Map<String,Object> call(String owner,String method,String path,Object body,String token) {
