@@ -1,0 +1,90 @@
+name: InvestiTrack CI
+
+on:
+  pull_request:
+    branches: [main, deploy/azure]
+  push:
+    branches: [main, deploy/azure, fix/soa-compliance]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: front
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [API-gateway, identity-service, proposal-service, project-service, document-service, report-service, audit-service]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Test identity
+        if: matrix.service == 'identity-service'
+        working-directory: Backend/identity-service
+        run: chmod +x gradlew && ./gradlew test --no-daemon
+      - name: Test Maven service
+        if: matrix.service != 'identity-service'
+        working-directory: Backend/${{ matrix.service }}
+        run: mvn --batch-mode test
+
+  deployment-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s infra/azure -p 'test_*.py'
+      - run: python3 -m unittest discover -s infra/keycloak -p 'test_*.py'
+
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate versioned contracts and security checks
+        run: |
+          python3 infra/verify_contracts.py
+          python3 -m unittest discover -s infra -p 'test_verify_*.py'
+          python3 infra/verify-secrets.py
+      - name: Validate both Compose configurations with synthetic credentials
+        env:
+          PUBLIC_ORIGIN: https://example.invalid
+        run: |
+          python3 infra/init-env.py --output .env.ci
+          docker compose --env-file .env.ci -f docker-compose.yml config --quiet
+          docker compose --env-file .env.ci -f docker-compose.yml -f infra/azure/docker-compose.public.yml config --quiet
+
+  required-check:
+    name: investitrack-ci
+    if: always()
+    needs: [frontend, backend, deployment-tests, quality]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every test job to pass
+        env:
+          FRONTEND: ${{ needs.frontend.result }}
+          BACKEND: ${{ needs.backend.result }}
+          DEPLOYMENT: ${{ needs.deployment-tests.result }}
+          QUALITY: ${{ needs.quality.result }}
+        run: test "$FRONTEND" = success && test "$BACKEND" = success && test "$DEPLOYMENT" = success && test "$QUALITY" = success

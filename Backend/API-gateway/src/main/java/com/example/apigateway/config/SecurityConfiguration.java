@@ -63,13 +63,13 @@ public class SecurityConfiguration {
             }
             return chain.filter(exchange);
         };
-        return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
-                .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
-                .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
-                .logout(ServerHttpSecurity.LogoutSpec::disable)
-                .requestCache(ServerHttpSecurity.RequestCacheSpec::disable)
+        return http.csrf(spec -> spec.disable())
+                .httpBasic(spec -> spec.disable())
+                .formLogin(spec -> spec.disable())
+                .logout(spec -> spec.disable())
+                .requestCache(spec -> spec.disable())
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
-                .cors(ServerHttpSecurity.CorsSpec::disable)
+                .cors(spec -> spec.disable())
                 .addFilterAt(corsFilter, SecurityWebFiltersOrder.CORS)
                 .authorizeExchange(auth -> auth
                         .pathMatchers("/actuator/health/liveness").permitAll()

@@ -124,7 +124,7 @@ class DocumentServiceApplicationTests {
         when(remote.filter(any(),anyList())).thenReturn(Set.of());assertThat((List<?>)documents.list(owner,Map.of()).get("items")).isEmpty();
     }
     @Test void listingAndAssociationsDoNotBroadenScope(){
-        UUID a=clean(),b=clean();when(remote.filter(any(),anyList())).thenAnswer(i->{List<Map<String,Object>> rows=i.getArgument(1);return rows.stream().anyMatch(r->r.get("id").equals(a))?Set.of(a):Set.of();});
+        UUID a=clean();clean();when(remote.filter(any(),anyList())).thenAnswer(i->{List<Map<String,Object>> rows=i.getArgument(1);return rows.stream().anyMatch(r->r.get("id").equals(a))?Set.of(a):Set.of();});
         var results=documents.list(owner,Map.of("q","research","projectId",context.projectId().toString()));assertThat((List<?>)results.get("items")).hasSize(1);
         assertThatThrownBy(()->documents.associate(owner,a,new Association(new Context(null,UUID.randomUUID(),null,null),"EVIDENCE"),etag(a),null)).isInstanceOf(ApiException.class);
         assertThat(documents.list(owner,Map.of("uploadedBy",other.id().toString())).get("items")).isEqualTo(List.of());

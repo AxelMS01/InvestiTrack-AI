@@ -20,6 +20,7 @@ import java.util.*;
 
 @Configuration
 public class SecurityConfiguration {
+    static final String DELEGATED_USER_ATTRIBUTE = "document.delegated-user";
     @Bean public JwtDecoder jwtDecoder(@Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
         @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwks,
         @Value("${document.security.audience}") String audience,
@@ -31,10 +32,11 @@ public class SecurityConfiguration {
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer),required));
         return decoder;
     }
-    @Bean SecurityFilterChain security(HttpSecurity http,ObjectMapper json,
+    @Bean SecurityFilterChain security(HttpSecurity http,ObjectMapper json,JwtDecoder decoder,
         @Value("${document.security.audience}") String audience,
         @Value("${document.security.internal-audience}") String internal,
-        @Value("${document.security.workload-clients}") String clients) throws Exception {
+        @Value("${document.security.workload-clients}") String clients,
+        @Value("${DOCUMENT_FORWARD_USER_TOKEN:false}") boolean forwardUserToken) throws Exception {
         var allowed=new HashSet<>(Arrays.asList(clients.split(",")));
         return http.csrf(c->c.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(c->c.disable()).httpBasic(c->c.disable()).formLogin(c->c.disable())
@@ -65,8 +67,17 @@ public class SecurityConfiguration {
                         boolean valid=jwt.getAudience()!=null&&jwt.getAudience().contains(workload?internal:audience);
                         if(workload) {
                             String path=r.getRequestURI();
-                            boolean delegated=path.endsWith("/source-validation")||path.endsWith("/reference-validation")||(path.contains("/holds/")&&r.getMethod().equals("PUT"));
-                            valid=valid&&client!=null&&allowed.contains(client)&&(delegated?jwt.getClaimAsString("user_id")!=null&&!client.equals(jwt.getSubject()):client.equals(jwt.getSubject()));
+                            boolean projectDelegation=path.endsWith("/reference-validation")||(path.contains("/holds/")&&r.getMethod().equals("PUT"));
+                            boolean delegated=path.endsWith("/source-validation")||projectDelegation;
+                            valid=valid&&client!=null&&allowed.contains(client);
+                            if(valid&&delegated&&Objects.equals(client,jwt.getSubject())) {
+                                Jwt user = forwardUserToken && projectDelegation && "project-execution-service".equals(client)
+                                    ? delegatedUser(r,decoder,audience) : null;
+                                valid=user!=null;
+                                if(valid)r.setAttribute(DELEGATED_USER_ATTRIBUTE,user);
+                            } else {
+                                valid=valid&&(delegated?jwt.getClaimAsString("user_id")!=null:Objects.equals(client,jwt.getSubject()));
+                            }
                             String expected=path.endsWith("/access-context")?"identity-service":path.endsWith("/scan-results")?"malware-scanner":path.endsWith("/extractions")?"text-extractor":path.contains("/holds/")||path.endsWith("/reference-validation")?"project-service":"ai-service";
                             if(path.contains("/processing-jobs/"))valid=valid&&Set.of("malware-scanner","text-extractor").contains(client);
                             else valid=valid&&(expected.equals("project-service")?Set.of("project-execution-service","project-service").contains(client):expected.equals(client));
@@ -81,6 +92,14 @@ public class SecurityConfiguration {
             .oauth2ResourceServer(o->o.jwt(Customizer.withDefaults())
                 .authenticationEntryPoint((r,s,x)->failure(json,r,s,401,"UNAUTHENTICATED"))
                 .accessDeniedHandler((r,s,x)->failure(json,r,s,403,"FORBIDDEN"))).build();
+    }
+    private static Jwt delegatedUser(HttpServletRequest request, JwtDecoder decoder, String audience) {
+        var headers=Collections.list(request.getHeaders("X-Delegated-Authorization"));
+        if(headers.size()!=1 || !headers.getFirst().startsWith("Bearer ")) return null;
+        try {
+            var jwt=decoder.decode(headers.getFirst().substring("Bearer ".length()));
+            return jwt.getAudience().contains(audience) && jwt.getClaimAsString("client_id")==null ? jwt : null;
+        } catch (JwtException error) { return null; }
     }
     static void failure(ObjectMapper json,HttpServletRequest r,HttpServletResponse s,int status,String code) throws IOException {
         s.setStatus(status);s.setContentType("application/problem+json");

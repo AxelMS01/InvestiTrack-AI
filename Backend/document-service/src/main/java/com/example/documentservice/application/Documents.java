@@ -41,6 +41,8 @@ public class Documents {
             return map("uploadId",id,"method","PUT","uploadUrl",url,"requiredHeaders",Map.of("Content-Type",input.contentType()),"expiresAt",expires);
         });
     }
+    public long maximumUploadBytes() { return maximum; }
+
     public Map<String,Object> upload(Caller caller,UUID id) {return uploadView(owned(caller,id,false));}
     public void cancel(Caller caller,UUID id) {
         var session=owned(caller,id,true);if("CANCELLED".equals(session.get("status")))return;
@@ -147,7 +149,7 @@ public class Documents {
         require(store.execute("delete from document_association where id=:association and document_id=:id",map("association",association,"id",id))==1,404,"RESOURCE_NOT_FOUND","The association was not found.");save(doc,map(),caller.id());
     }
     public Map<String,Object> list(Caller caller,Map<String,String> filters) {
-        var allowed=Set.of("q","projectId","proposalId","activityId","milestoneId","documentType","classification","processingStatus","uploadedBy","from","to","limit","cursor");
+        var allowed=Set.of("q","projectId","proposalId","activityId","milestoneId","documentType","classification","processingStatus","uploadedBy","from","to","limit","cursor","includeOwnProcessing");
         require(allowed.containsAll(filters.keySet()),400,"INVALID_FILTER","An unsupported document filter was supplied.");
         int limit=Integer.parseInt(filters.getOrDefault("limit","25"));require(limit>0&&limit<=100,400,"INVALID_LIMIT","Limit must be between 1 and 100.");
         if(filters.containsKey("classification"))Classification.valueOf(filters.get("classification"));
@@ -161,8 +163,10 @@ public class Documents {
         if(filters.containsKey("cursor")) {
             try {String[] parts=new String(Base64.getUrlDecoder().decode(filters.get("cursor")),StandardCharsets.UTF_8).split(":");require(parts.length==2&&parts[0].equals(scope),400,"INVALID_CURSOR","The cursor belongs to a different query.");after=UUID.fromString(parts[1]);}catch(IllegalArgumentException e){throw new ApiException(400,"INVALID_CURSOR","Invalid cursor.");}
         }
-        var params=map("after",after,"limit",100);
-        var sql=new StringBuilder("select * from document where status='AVAILABLE' and classification<>'RESTRICTED' and id>:after");
+        var ownProcessing=filters.getOrDefault("includeOwnProcessing","false");
+        require(Set.of("true","false").contains(ownProcessing),400,"INVALID_FILTER","includeOwnProcessing must be true or false.");
+        var params=map("after",after,"limit",100,"includeOwn",Boolean.parseBoolean(ownProcessing),"caller",caller.id());
+        var sql=new StringBuilder("select * from document where (status='AVAILABLE' or (:includeOwn and owner_user_id=:caller and status in ('PROCESSING','QUARANTINED','REJECTED'))) and classification<>'RESTRICTED' and id>:after");
         for(String name:List.of("projectId","proposalId","activityId","milestoneId"))if(filters.containsKey(name)){UUID.fromString(filters.get(name));sql.append(" and context->>'").append(name).append("'=:").append(name);params.put(name,filters.get(name));}
         for(var pair:Map.of("documentType","document_type","classification","classification").entrySet())if(filters.containsKey(pair.getKey())){sql.append(" and ").append(pair.getValue()).append("=:").append(pair.getKey());params.put(pair.getKey(),pair.getKey().equals("uploadedBy")?UUID.fromString(filters.get(pair.getKey())):filters.get(pair.getKey()));}
         if(filters.containsKey("uploadedBy")){sql.append(" and exists(select 1 from document_version v where v.document_id=document.id and v.version_number=document.current_version_number and v.uploaded_by=:uploadedBy)");params.put("uploadedBy",UUID.fromString(filters.get("uploadedBy")));}
@@ -172,9 +176,17 @@ public class Documents {
         sql.append(" order by id limit :limit");var items=new ArrayList<Map<String,Object>>();boolean more=false;UUID last=after;
         for(int batch=0;batch<10;batch++) {
             params.put("after",last);var rows=store.query(sql.toString(),params);if(rows.isEmpty()){more=false;break;}
-            var resources=rows.stream().map(d->map("type","DOCUMENT","id",d.get("id"))).toList();var visible=remote.filter(caller,resources);
+            var resources=rows.stream().filter(d->"AVAILABLE".equals(d.get("status"))).map(d->map("type","DOCUMENT","id",d.get("id"))).toList();var visible=remote.filter(caller,resources);
             boolean filled=false;
-            for(var row:rows) {last=(UUID)row.get("id");if(visible.contains(last))items.add(view(row));if(items.size()==limit){filled=true;break;}}
+            for(var row:rows) {
+                last=(UUID)row.get("id");
+                if(visible.contains(last))items.add(view(row));
+                else if(!"AVAILABLE".equals(row.get("status"))) {
+                    try { items.add(view(readable(caller,last))); }
+                    catch (ApiException error) { if(error.status!=404)throw error; }
+                }
+                if(items.size()==limit){filled=true;break;}
+            }
             more=filled||rows.size()==100;
             if(filled||rows.size()<100)break;
         }
@@ -209,7 +221,7 @@ public class Documents {
     public static long access(Map<String,Object> d){return ((Number)d.get("accessVersion")).longValue();}
     private static boolean sameParent(Context a,Context b){return Objects.equals(a.projectId(),b.projectId())&&Objects.equals(a.proposalId(),b.proposalId());}
     private void unheld(Map<String,Object> doc){require(store.one("select id from document_hold where document_id=:id limit 1",map("id",doc.get("id"))).isEmpty(),409,"DOCUMENT_IN_USE","A durable project reference prevents this change.");}
-    private static void etag(Map<String,Object> doc,String match){require(match!=null,428,"PRECONDITION_REQUIRED","If-Match is required.");require(match.equals("\""+doc.get("version")+"\""),412,"PRECONDITION_FAILED","The document changed. Refresh before retrying.");}
+    private static void etag(Map<String,Object> doc,String match){if(match==null)throw new ApiException(428,"PRECONDITION_REQUIRED","If-Match is required.");require(match.equals("\""+doc.get("version")+"\""),412,"PRECONDITION_FAILED","The document changed. Refresh before retrying.");}
     private static Map<String,Object> view(Map<String,Object> d){var r=new LinkedHashMap<>(d);r.remove("currentVersionNumber");r.put("documentVersion",number(d));return r;}
     private static Map<String,Object> versionView(Map<String,Object> v){var result=new LinkedHashMap<>(v);result.remove("storageKey");return result;}
     @SuppressWarnings("unchecked")

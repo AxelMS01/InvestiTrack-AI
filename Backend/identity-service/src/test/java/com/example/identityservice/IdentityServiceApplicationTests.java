@@ -49,15 +49,18 @@ class IdentityServiceApplicationTests {
     @Autowired ObjectMapper json;
     @Autowired DomainEvents events;
     @Autowired com.example.identityservice.application.IdentityService identity;
+    @Autowired com.example.identityservice.application.UserProvisioning provisioning;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @MockitoBean JwtDecoder decoder;
     @MockitoBean OwnerClient owners;
+    @MockitoBean KeycloakAdmin keycloak;
     UUID admin,user,coordinator;
     @BeforeEach void setup() {
-        repo.db().sql("truncate app_user,user_role,user_status_history,outbox_event,idempotency_record").update();
+        repo.db().sql("truncate app_user,user_role,user_status_history,outbox_event,idempotency_record,keycloak_provisioning,keycloak_state_sync,keycloak_logout_sync").update();
         admin=fixture("institutional|admin",Status.ACTIVE,"ADMIN");
         user=fixture("institutional|researcher",Status.ACTIVE,"RESEARCHER");
         coordinator=fixture("institutional|coordinator",Status.ACTIVE,"COORDINATOR");
+        when(keycloak.create(anyString(),anyString(),anyString(),anyString(),any())).thenAnswer(call -> call.getArgument(0));
     }
     UUID fixture(String subject,Status status,String... roles) {
         UUID id=UUID.randomUUID(); var now=Instant.now();
@@ -69,12 +72,12 @@ class IdentityServiceApplicationTests {
         return jwt().jwt(j->j.subject("proposal-service").audience(List.of("identity-service")).claim("client_id","proposal-service").claim("scope",scopes))
             .authorities(Arrays.stream(scopes.split(" ")).map(s->new SimpleGrantedAuthority("SCOPE_"+s)).toArray(SimpleGrantedAuthority[]::new));
     }
-    String createBody(String subject,String email) { return json.writeValueAsString(Map.of("identitySubject",subject,"email",email,"displayName","New User","roles",List.of("STUDENT"))); }
+    String createBody(String subject,String email) { return json.writeValueAsString(Map.of("username",subject,"email",email,"displayName","New User","roles",List.of("STUDENT"),"temporaryPassword","temporary123")); }
     @Test void auditRoleCanBeAssignedWithoutGrantingOtherDomainCapabilities() throws Exception {
-        String body=json.writeValueAsString(Map.of("identitySubject","institutional|auditor","email","auditor@university.test","displayName","Institutional auditor","roles",List.of("AUDITOR")));
+        String body=json.writeValueAsString(Map.of("username","institutional-auditor","email","auditor@university.test","displayName","Institutional auditor","roles",List.of("AUDITOR"),"temporaryPassword","temporary123"));
         mvc.perform(post("/api/v1/users").with(as("institutional|admin")).contentType("application/json").content(body))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.roles[0]").value("AUDITOR")).andExpect(jsonPath("$.capabilities").isEmpty());
-        UUID auditor=repo.subject("institutional|auditor").orElseThrow().id();
+        UUID auditor=repo.subject("institutional-auditor").orElseThrow().id();
         var auditWorkload=jwt().jwt(j->j.subject("audit-service").audience(List.of("identity-service")).claim("client_id","audit-service")).authorities(new SimpleGrantedAuthority("SCOPE_identity:status"));
         mvc.perform(get("/internal/v1/users/"+auditor+"/status").with(auditWorkload)).andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value("AUDITOR"));
     }
@@ -104,6 +107,73 @@ class IdentityServiceApplicationTests {
             .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"));
         mvc.perform(post("/api/v1/users").with(as("institutional|admin")).contentType("application/json").content(createBody("other","NEW@university.test")))
             .andExpect(status().isConflict());
+    }
+    @Test void creationUsesKeycloakSubjectAndNeverPersistsThePassword() throws Exception {
+        when(keycloak.create(eq("new-account"),anyString(),anyString(),anyString(),any())).thenReturn("keycloak-generated-id");
+        mvc.perform(post("/api/v1/users").with(as("institutional|admin")).contentType("application/json")
+                .content(createBody("new-account","created@university.test")))
+            .andExpect(status().isCreated()).andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("temporary123"))));
+        assertThat(repo.subject("keycloak-generated-id")).isPresent();
+        assertThat(repo.db().sql("select cast(row_to_json(p) as text) from keycloak_provisioning p").query(String.class).single())
+            .doesNotContain("temporary123");
+        mvc.perform(post("/api/v1/users").with(as("institutional|researcher")).contentType("application/json")
+                .content(createBody("forbidden","forbidden@university.test"))).andExpect(status().isForbidden());
+        verify(keycloak,never()).create(eq("forbidden"),anyString(),anyString(),anyString(),any());
+    }
+    @Test void failedAccountDisableIsPersistedAndReconciled() throws Exception {
+        doThrow(new ApiException(503,"KEYCLOAK_UNAVAILABLE","Unavailable")).doNothing()
+            .when(keycloak).setEnabled("institutional|researcher",false);
+        mvc.perform(post("/api/v1/users/"+user+"/deactivation").with(as("institutional|admin"))
+                .header("If-Match","\"1\"").contentType("application/json").content("{\"reason\":\"test\"}"))
+            .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("KEYCLOAK_SYNC_PENDING"));
+        assertThat(repo.user(user).active()).isFalse();
+        assertThat(repo.db().sql("select count(*) from keycloak_state_sync where user_id=:id").param("id",user).query(Long.class).single()).isEqualTo(1);
+        assertThat(provisioning.syncState(user)).isTrue();
+        assertThat(repo.db().sql("select count(*) from keycloak_state_sync where user_id=:id").param("id",user).query(Long.class).single()).isZero();
+        verify(keycloak,times(2)).setEnabled("institutional|researcher",false);
+    }
+    @Test void passwordResetRequiresAdminAndDoesNotReturnThePassword() throws Exception {
+        String body="{\"temporaryPassword\":\"temporary123\"}";
+        mvc.perform(post("/api/v1/users/"+user+"/password-reset").with(as("institutional|researcher"))
+                .header("If-Match","\"1\"").contentType("application/json").content(body)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/users/"+user+"/password-reset").with(as("institutional|admin"))
+                .header("If-Match","\"1\"").contentType("application/json").content(body))
+            .andExpect(status().isNoContent()).andExpect(content().string(""));
+        verify(keycloak).resetPassword("institutional|researcher","temporary123");
+    }
+    @Test void ambiguousPasswordResetPersistsOnlyALogoutIntentForRetry() throws Exception {
+        doThrow(new ApiException(503,"KEYCLOAK_UNAVAILABLE","Unavailable"))
+            .when(keycloak).resetPassword("institutional|researcher","temporary123");
+        mvc.perform(post("/api/v1/users/"+user+"/password-reset").with(as("institutional|admin"))
+                .header("If-Match","\"1\"").contentType("application/json")
+                .content("{\"temporaryPassword\":\"temporary123\"}"))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("temporary123"))));
+        var row=repo.db().sql("select operation_id,cast(row_to_json(q) as text) from keycloak_logout_sync q")
+            .query((r,n)->Map.entry(r.getObject(1,UUID.class),r.getString(2))).single();
+        assertThat(row.getValue()).doesNotContain("temporary123");
+        provisioning.syncLogout(row.getKey());
+        verify(keycloak).logout("institutional|researcher");
+        assertThat(repo.db().sql("select count(*) from keycloak_logout_sync").query(Long.class).single()).isZero();
+    }
+    @Test void keycloakFailureLeavesARecoverableJournalAndNoProfile() throws Exception {
+        when(keycloak.create(eq("unavailable"),anyString(),anyString(),anyString(),any()))
+            .thenThrow(new ApiException(503,"KEYCLOAK_UNAVAILABLE","Account service is unavailable."));
+        mvc.perform(post("/api/v1/users").with(as("institutional|admin")).contentType("application/json")
+                .content(createBody("unavailable","unavailable@university.test")))
+            .andExpect(status().isServiceUnavailable());
+        assertThat(repo.subject("unavailable")).isEmpty();
+        assertThat(repo.db().sql("select state from keycloak_provisioning where username='unavailable'").query(String.class).single()).isEqualTo("PENDING");
+        verify(keycloak).compensate(eq("unavailable"),any());
+    }
+    @Test void reconciliationRetriesOldPendingOperations() {
+        UUID operation=UUID.randomUUID();
+        repo.db().sql("insert into keycloak_provisioning(operation_id,username,state,created_at) values(:id,'orphan','PENDING',current_timestamp - interval '5 minutes')")
+            .param("id",operation).update();
+        provisioning.reconcile();
+        verify(keycloak).compensate("orphan",operation);
+        assertThat(repo.db().sql("select last_attempt_at from keycloak_provisioning where operation_id=:id")
+            .param("id",operation).query(java.sql.Timestamp.class).single()).isNotNull();
     }
     @Test void profileUpdatesEnforceOptimisticConcurrencyAndPersonalFields() throws Exception {
         mvc.perform(patch("/api/v1/me").with(as("institutional|researcher")).contentType("application/json").content("{\"displayName\":\"Updated\"}"))
@@ -248,6 +318,8 @@ class IdentityServiceApplicationTests {
             assertThat(repo.db().sql("select count(*) from outbox_event").query(Long.class).single()).isZero();
             assertThat(repo.db().sql("select count(*) from user_status_history").query(Long.class).single()).isZero();
             assertThat(repo.db().sql("select count(*) from idempotency_record").query(Long.class).single()).isZero();
+            verify(keycloak).compensate(eq("rollback-subject"),any());
+            assertThat(repo.db().sql("select state from keycloak_provisioning where username='rollback-subject'").query(String.class).single()).isEqualTo("PENDING");
         } finally {
             repo.db().sql("alter table outbox_event drop constraint test_reject_event").update();
         }

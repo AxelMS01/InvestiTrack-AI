@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import { departmentSchema } from './department';
 
-export const roleSchema = z.enum(['admin', 'coordinator', 'researcher', 'reviewer', 'student']);
+export const roleSchema = z.enum([
+  'admin',
+  'coordinator',
+  'researcher',
+  'reviewer',
+  'student',
+  'auditor',
+]);
 export type Role = z.infer<typeof roleSchema>;
 export const institutionalRoleSchema = z.enum([
   'ADMIN',
@@ -9,6 +16,7 @@ export const institutionalRoleSchema = z.enum([
   'RESEARCHER',
   'EVALUATOR',
   'STUDENT',
+  'AUDITOR',
 ]);
 export type InstitutionalRole = z.infer<typeof institutionalRoleSchema>;
 export const institutionalRoles = {
@@ -17,6 +25,7 @@ export const institutionalRoles = {
   researcher: 'RESEARCHER',
   reviewer: 'EVALUATOR',
   student: 'STUDENT',
+  auditor: 'AUDITOR',
 } as const satisfies Record<Role, InstitutionalRole>;
 export const accountStatusLabels = {
   ACTIVE: 'Activa',
@@ -31,8 +40,13 @@ const userFields = z.object({
   academicUnitIds: z.array(z.string()).optional(),
   coordinationUnitIds: z.array(z.string()).optional(),
   assignedProjectIds: z.array(z.string()).optional(),
-  status: accountStatusSchema.optional(),
+  status: z
+    .union([accountStatusSchema, z.literal('DEACTIVATED').transform(() => 'INACTIVE' as const)])
+    .optional(),
   capabilities: z.array(z.string()).optional(),
+  serverPermissions: z.array(z.string()).optional(),
+  identityVersion: z.number().optional(),
+  policyVersion: z.string().optional(),
 });
 const receivedRole = z
   .union([institutionalRoleSchema, roleSchema])

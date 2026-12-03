@@ -4,7 +4,7 @@ import com.example.proposalservice.api.*;
 import com.example.proposalservice.api.ApiModels.*;
 import com.example.proposalservice.application.*;
 import com.example.proposalservice.infrastructure.*;
-import com.example.proposalservice.infraestructure.persistence.*;
+import com.example.proposalservice.infrastructure.persistence.*;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;

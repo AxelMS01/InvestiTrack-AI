@@ -14,6 +14,8 @@ import static com.example.documentservice.api.ApiException.*;
 @Component
 public class RemoteServices {
     private final ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Autowired
+    private WorkloadTokens workloadTokens;
     private final Map<String,String> urls,tokens;
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofMillis(300)).followRedirects(HttpClient.Redirect.NEVER).build();
     public RemoteServices(ObjectMapper json,@Value("${document.identity.url}") String identity,@Value("${document.identity.token}") String identityToken,
@@ -71,7 +73,12 @@ public class RemoteServices {
         }
     }
     private Map<String,Object> workload(String owner,String method,String path,Object body) {
-        String token=tokens.get(owner);if(token==null||token.isBlank())throw unavailable();return call(owner,method,path,body,token);
+        String token=tokens.get(owner);
+        if (token == null || token.isBlank()) {
+            if (workloadTokens == null) throw unavailable();
+            token = workloadTokens.accessToken();
+        }
+        return call(owner,method,path,body,token);
     }
     @SuppressWarnings("unchecked")
     private Map<String,Object> call(String owner,String method,String path,Object body,String token) {

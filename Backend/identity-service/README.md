@@ -1,6 +1,6 @@
 # Identity & Access Service
 
-Java 21 / Spring Boot 4.1.2 service implementing the Identity endpoints in `../.agents/api-endpoints.md`, the PostgreSQL model in `database-schema.md`, and the newer ownership/security/event rules in `service-contracts.md`. The existing Gradle and Spring Data JDBC baseline is retained. PostgreSQL owns profiles, account state, role assignments, global capabilities, status history, idempotency records, and the transactional outbox. No passwords or tokens are stored in the database.
+Java 25 / Spring Boot 4.1.2 service implementing the Identity endpoints in `../.agents/api-endpoints.md`, the PostgreSQL model in `database-schema.md`, and the newer ownership/security/event rules in `service-contracts.md`. The existing Gradle and Spring Data JDBC baseline is retained. PostgreSQL owns profiles, account state, role assignments, global capabilities, status history, idempotency records, and the transactional outbox. No passwords or tokens are stored in the database.
 
 ## Run
 
@@ -29,7 +29,7 @@ All documented `/api/v1/me`, user administration, role assignment, role catalog,
 
 Mutable user responses carry an ETag, initially `"1"`. PATCH, role mutations, deactivation, and reactivation require an exact quoted numeric `If-Match`. Missing headers return 428, stale values 412. Repeated role additions with the current ETag do not change the version or emit another event. The final active administrator cannot be deactivated or stripped of ADMIN. Profile updates cannot change account status or identity subject. Personal updates permit display name, given/family names, and locale; changing email/institutional ID requires an administrator. Null or omitted PATCH fields are unchanged; an empty string clears optional fields. Blank names are rejected.
 
-Provisioning accepts `Idempotency-Key` (1–200 characters). The application stores the request hash and original response for at least 24 hours, scoped to actor and operation. A changed request under the same key returns 409. Unique institutional subject, normalized email, and institutional ID constraints remain permanent. A single database lock serializes identity mutations and enforces administrator/concurrency invariants across instances. This is appropriate for the MVP's low-volume identity administration.
+Provisioning accepts `Idempotency-Key` (1–200 characters). The application stores a hash of the non-secret profile fields and the original response for 24 hours, scoped to actor and operation. Passwords and password-derived hashes are not persisted. Reusing a key with changed profile fields returns 409; the password is deliberately not compared on replay. Unique subject, normalized email, and institutional ID constraints remain permanent. A single database lock serializes identity mutations and enforces administrator/concurrency invariants across instances.
 
 User search supports `q`, repeatable `status`, `role`, `limit` (1–100), and a query-bound cursor. Stable ordering uses UUID. Coordinators receive only UUID, institutional ID, and display name in lookup results. Search cursors are not authorization credentials and every request is authorized again.
 

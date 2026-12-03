@@ -16,7 +16,8 @@ import static com.example.auditservice.api.ApiException.*;
 public class IdentityClient {
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofMillis(300)).followRedirects(HttpClient.Redirect.NEVER).build();
     private final ObjectMapper json;private final String url,token;
-    public IdentityClient(ObjectMapper json,@Value("${audit.identity.url}") String url,@Value("${audit.identity.token}") String token){this.json=json;this.url=url;this.token=token;}
+    private final WorkloadTokens workloads;
+    public IdentityClient(ObjectMapper json,@Value("${audit.identity.url}") String url,@Value("${audit.identity.token}") String token,WorkloadTokens workloads){this.json=json;this.url=url;this.token=token;this.workloads=workloads;}
     public Caller caller(Jwt jwt) {
         var profile=get("/api/v1/me",jwt.getTokenValue());
         require(Set.of("ACTIVE","DEACTIVATED","PENDING").contains(Objects.toString(profile.get("status"),"")),503,"DEPENDENCY_UNAVAILABLE","Invalid account status.");
@@ -25,7 +26,7 @@ public class IdentityClient {
         catch(ApiException e){throw e;}catch(RuntimeException e){throw unavailable();}
     }
     public Caller active(UUID id) {
-        if(token.isBlank())throw unavailable();var profile=get("/internal/v1/users/"+id+"/status",token);
+        var profile=get("/internal/v1/users/"+id+"/status",token.isBlank()?workloads.accessToken():token);
         require(id.toString().equals(Objects.toString(profile.get("userId")))&&profile.get("active") instanceof Boolean,503,"DEPENDENCY_UNAVAILABLE","Invalid account status.");
         require(Boolean.TRUE.equals(profile.get("active")),403,"ACCOUNT_INACTIVE","An active account is required.");return new Caller(id,roles(profile.get("roles")));
     }

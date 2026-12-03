@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { configure, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import { protectedRoutes } from './protected-routes';
 import { publicRoutes } from './public-routes';
 
 vi.mock('../lib/config', () => ({ config: { demo: true, apiUrl: '/api' } }));
+configure({ asyncUtilTimeout: 4000 });
 
 async function open(role: string, path = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });

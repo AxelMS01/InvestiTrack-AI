@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 JAVA=ROOT/'src/main/java/com/example/proposalservice'
 models=(JAVA/'api/ApiModels.java').read_text()
-enum_source=models+'\n'+'\n'.join(path.read_text() for path in (JAVA/'infraestructure/persistence').glob('*.java'))
+enum_source=models+'\n'+'\n'.join(path.read_text() for path in (JAVA/'infrastructure/persistence').glob('*.java'))
 schemas={}
 for name,body in re.findall(r'public enum (\w+)\s*\{([^}]+)\}',enum_source):
     schemas[name]={'type':'string','enum':[value.strip() for value in body.split(',')]}

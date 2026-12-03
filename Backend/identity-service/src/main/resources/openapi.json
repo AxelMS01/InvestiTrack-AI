@@ -16,6 +16,34 @@
     }
   ],
   "paths": {
+    "/api/v1/users/import-existing": {
+      "post": {
+        "summary": "Import an existing Keycloak account into Identity",
+        "description": "Administrative maintenance endpoint on Identity; not included in the public Gateway route allowlist.",
+        "operationId": "post__api_v1_users_import_existing",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ImportUser" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing or imported application profile",
+            "headers": { "ETag": { "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } }
+          },
+          "400": { "description": "Invalid request", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "401": { "description": "Unauthenticated", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "403": { "description": "Administrator role required", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "409": { "description": "Conflicting account", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "422": { "description": "Domain validation", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "503": { "description": "Required dependency unavailable", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "summary": "Current profile",
@@ -1177,6 +1205,25 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/users/{id}/password-reset": {
+      "post": {
+        "summary": "Set a temporary password and revoke sessions",
+        "operationId": "post__api_v1_users_id_password_reset",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "If-Match", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["temporaryPassword"], "properties": {
+            "temporaryPassword": {"type": "string", "format": "password", "writeOnly": true, "minLength": 8, "maxLength": 128}
+          }
+        }}}},
+        "responses": {
+          "204": {"description": "Password reset and sessions revoked"},
+          "503": {"description": "Reset outcome may be uncertain; session revocation is retried"}
         }
       }
     },
@@ -2498,6 +2545,17 @@
       }
     },
     "schemas": {
+      "ImportUser": {
+        "type": "object",
+        "required": ["username", "email", "displayName", "roles"],
+        "properties": {
+          "username": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "institutionalId": { "type": ["string", "null"], "maxLength": 100 },
+          "email": { "type": "string", "format": "email", "minLength": 1, "maxLength": 320 },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 250 },
+          "roles": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "type": "string", "minLength": 1 } }
+        }
+      },
       "Status": {
         "type": "string",
         "enum": [
@@ -2599,10 +2657,11 @@
       "CreateUser": {
         "type": "object",
         "properties": {
-          "identitySubject": {
+          "username": {
             "type": "string",
             "maxLength": 255,
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9._@-]+$"
           },
           "institutionalId": {
             "type": "string",
@@ -2618,39 +2677,29 @@
             "minLength": 1,
             "maxLength": 250
           },
-          "givenName": {
+          "temporaryPassword": {
             "type": "string",
-            "maxLength": 150
-          },
-          "familyName": {
-            "type": "string",
-            "maxLength": 150
-          },
-          "locale": {
-            "type": "string",
-            "maxLength": 20
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "ACTIVE",
-              "PENDING"
-            ],
-            "default": "ACTIVE"
+            "format": "password",
+            "writeOnly": true,
+            "minLength": 8,
+            "maxLength": 128
           },
           "roles": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "maxItems": 100,
+            "minItems": 1,
+            "maxItems": 1,
             "uniqueItems": true
           }
         },
         "required": [
-          "identitySubject",
+          "username",
           "email",
-          "displayName"
+          "displayName",
+          "temporaryPassword",
+          "roles"
         ],
         "additionalProperties": false
       },

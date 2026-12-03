@@ -26,4 +26,23 @@ describe('Contrato HTTP', () => {
       request('/auth/logout', z.undefined(), { method: 'POST' }),
     ).resolves.toBeUndefined();
   });
+  it('explica los conflictos de identidad sin mostrar detalles internos', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({ code: 'IDENTITY_CONFLICT', detail: 'información interna' }),
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          ),
+        ),
+    );
+    await expect(request('/users', z.unknown())).rejects.toMatchObject({
+      status: 409,
+      code: 'IDENTITY_CONFLICT',
+      message:
+        'Ya existe una cuenta o perfil con ese usuario, correo o identificador institucional.',
+    });
+  });
 });

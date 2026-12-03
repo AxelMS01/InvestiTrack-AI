@@ -79,5 +79,8 @@ export function subjectKey(user: User): string {
     user.academicUnitIds?.slice().sort(),
     user.coordinationUnitIds?.slice().sort(),
     user.capabilities ? [...user.capabilities].sort() : null,
+    user.serverPermissions ? [...user.serverPermissions].sort() : null,
+    user.identityVersion,
+    user.policyVersion,
   ]);
 }

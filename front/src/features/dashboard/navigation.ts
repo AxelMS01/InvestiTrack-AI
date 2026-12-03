@@ -30,6 +30,7 @@ export const workspacePaths: Record<Role, string> = {
   researcher: '/panel/investigador',
   reviewer: '/panel/evaluador',
   student: '/panel/estudiante',
+  auditor: '/administracion/auditoria',
 };
 export const workspaceTitles: Record<Role, string> = {
   admin: 'Resumen administrativo',
@@ -37,6 +38,7 @@ export const workspaceTitles: Record<Role, string> = {
   researcher: 'Mi investigación',
   reviewer: 'Centro de evaluaciones',
   student: 'Mis actividades de investigación',
+  auditor: 'Auditoría institucional',
 };
 const connected = new Set([
   '/usuarios',
@@ -44,8 +46,21 @@ const connected = new Set([
   '/proyectos',
   '/perfil',
   '/administracion/configuracion',
+  '/administracion/roles',
+  '/administracion/auditoria',
+  '/evaluaciones',
+  '/evaluaciones/asignar',
+  '/actividades',
+  '/actividades/hitos',
+  '/actividades/calendario',
+  '/documentos',
+  '/evidencias',
+  '/evidencias/nueva',
+  '/reportes',
+  '/asistente',
 ]);
 const workspaces: Record<Role, Item[]> = {
+  auditor: [item('/administracion/auditoria', 'Auditoría', ClipboardCheck, 'audit:read'), profile],
   admin: [
     item('/usuarios', 'Usuarios', UserRound, 'user:read'),
     item('/administracion/roles', 'Asignación de roles', ShieldCheck, 'role:assign'),
@@ -161,7 +176,8 @@ export function workspaceNavigation(user: User, role: Role) {
     item('/', 'Inicio', LayoutDashboard),
     ...workspaces[role].filter(
       ({ href, permission }) =>
-        (config.demo || connected.has(href)) && (!permission || can(user, permission)),
+        (config.demo || connected.has(href.split('?')[0] ?? href)) &&
+        (!permission || can(user, permission)),
     ),
   ];
 }

@@ -17,6 +17,10 @@ import static com.example.projectservice.api.ApiException.*;
 public class RemoteServices {
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofMillis(300)).followRedirects(HttpClient.Redirect.NEVER).build();
     private final ObjectMapper json;
+    @Value("${DOCUMENT_FORWARD_USER_TOKEN:false}")
+    private boolean forwardDocumentUserToken;
+    @org.springframework.beans.factory.annotation.Autowired
+    private WorkloadTokens workloadTokens;
     private final Map<String,String> urls,tokens;
     private final String exchangeUri,exchangeClient,exchangeSecret,documentAudience;
     public RemoteServices(ObjectMapper json,
@@ -57,8 +61,8 @@ public class RemoteServices {
         workload("proposal","PUT","/internal/v1/proposals/"+proposal+"/project-reference",Map.of("approvalId",approval,"projectId",project));
     }
     public Map<String,Object> validateDocument(UUID project,UUID document,int version,String purpose,Caller caller) {
-        var result=call("document","POST","/internal/v1/documents/"+document+"/reference-validation",
-            Map.of("projectId",project,"documentVersion",version,"purpose",purpose),delegated(caller),true);
+        var result=documentDelegated("POST","/internal/v1/documents/"+document+"/reference-validation",
+            Map.of("projectId",project,"documentVersion",version,"purpose",purpose),caller);
         require(Boolean.TRUE.equals(result.get("valid")),422,"DOCUMENT_REFERENCE_INVALID","The document is not available or authorized for this association.");
         try {
             require(((Number)result.get("documentVersion")).intValue()==version&&result.get("sha256").toString().matches("[a-fA-F0-9]{64}"),503,"DEPENDENCY_UNAVAILABLE","Document validation returned an invalid version or checksum.");
@@ -73,8 +77,8 @@ public class RemoteServices {
         validateDocument(project,document,((Number)version).intValue(),"EVIDENCE",caller);
     }
     public void hold(UUID project,UUID document,int version,String reference,Caller caller) {
-        call("document","PUT","/internal/v1/documents/"+document+"/holds/"+reference,
-            Map.of("projectId",project,"documentVersion",version,"purpose","FINAL_REPORT"),delegated(caller),true);
+        documentDelegated("PUT","/internal/v1/documents/"+document+"/holds/"+reference,
+            Map.of("projectId",project,"documentVersion",version,"purpose","FINAL_REPORT"),caller);
     }
     public void release(UUID document,UUID reference) {
         workload("document","DELETE","/internal/v1/documents/"+document+"/holds/"+reference,null);
@@ -95,15 +99,30 @@ public class RemoteServices {
         }catch(InterruptedException e){Thread.currentThread().interrupt();throw unavailable();}catch(Exception e){throw unavailable();}
     }
     private Map<String,Object> workload(String owner,String method,String path,Object body) {
-        var token=tokens.get(owner);if(token==null||token.isBlank())throw unavailable();
-        return call(owner,method,path,body,token,false);
+        return call(owner,method,path,body,workloadToken(owner),false);
+    }
+    private String workloadToken(String owner) {
+        var token = tokens.get(owner);
+        if (token == null || token.isBlank()) {
+            if (!Set.of("identity", "proposal").contains(owner) && !(forwardDocumentUserToken && owner.equals("document"))) throw unavailable();
+            token = (workloadTokens == null ? missingToken() : workloadTokens.accessToken());
+        }
+        return token;
+    }
+    private Map<String,Object> documentDelegated(String method, String path, Object body, Caller caller) {
+        if (!forwardDocumentUserToken) return call("document",method,path,body,delegated(caller),true);
+        return call("document",method,path,body,workloadToken("document"),true,caller.token());
+    }
+    private Map<String,Object> call(String owner,String method,String path,Object body,String token,boolean delegated) {
+        return call(owner,method,path,body,token,delegated,null);
     }
     @SuppressWarnings("unchecked")
-    private Map<String,Object> call(String owner,String method,String path,Object body,String token,boolean delegated) {
+    private Map<String,Object> call(String owner,String method,String path,Object body,String token,boolean delegated,String forwardedUser) {
         String base=urls.get(owner);if(base==null||base.isBlank())throw unavailable();
         try {
             var uri=URI.create(base+path);if(!Set.of("http","https").contains(uri.getScheme())||uri.getHost()==null)throw unavailable();
             var request=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(1)).header("Authorization","Bearer "+token).header("Accept","application/json");
+            if(forwardedUser!=null)request.header("X-Delegated-Authorization","Bearer "+forwardedUser);
             if(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
                 var cid=attrs.getRequest().getAttribute("correlationId");if(cid!=null)request.header("X-Correlation-ID",cid.toString());
             }
@@ -118,4 +137,6 @@ public class RemoteServices {
         }catch(ApiException e){throw e;}catch(InterruptedException e){Thread.currentThread().interrupt();throw unavailable();}catch(Exception e){throw unavailable();}
     }
     private static String encode(String value){return URLEncoder.encode(value,java.nio.charset.StandardCharsets.UTF_8);}
+
+    private static String missingToken() { throw com.example.projectservice.api.ApiException.unavailable(); }
 }

@@ -18,7 +18,8 @@ public class IdentityController {
     private final IdentityService service;
     private final IdentityRepository repo;
     private final OwnerClient owners;
-    public IdentityController(IdentityService service,IdentityRepository repo,OwnerClient owners) { this.service=service; this.repo=repo; this.owners=owners; }
+    private final UserProvisioning provisioning;
+    public IdentityController(IdentityService service,IdentityRepository repo,OwnerClient owners,UserProvisioning provisioning) { this.service=service; this.repo=repo; this.owners=owners; this.provisioning=provisioning; }
     private ResponseEntity<UserView> response(UserView u) { return ResponseEntity.ok().eTag("\""+u.version()+"\"").body(u); }
     @GetMapping("/me")
     public ResponseEntity<UserView> me(@AuthenticationPrincipal Jwt jwt) { return response(service.me(jwt)); }
@@ -48,8 +49,13 @@ public class IdentityController {
     @PostMapping("/users")
     public ResponseEntity<UserView> create(@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody CreateUser input,
         @RequestHeader(value="Idempotency-Key",required=false) String key) {
-        var u=service.provision(service.caller(jwt),input,key);
+        var u=provisioning.create(service.caller(jwt),input,key);
         return ResponseEntity.created(URI.create("/api/v1/users/"+u.id())).eTag("\""+u.version()+"\"").body(u);
+    }
+    @PostMapping("/users/import-existing")
+    public ResponseEntity<UserView> importExisting(@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody ImportUser input) {
+        var u=provisioning.importExisting(service.caller(jwt),input);
+        return ResponseEntity.ok().eTag("\""+u.version()+"\"").body(u);
     }
     @GetMapping("/users/{id}")
     public ResponseEntity<?> user(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {
@@ -65,12 +71,22 @@ public class IdentityController {
     @PostMapping("/users/{id}/deactivation")
     public ResponseEntity<UserView> deactivate(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id,@Valid @RequestBody Reason reason,
         @RequestHeader(value="If-Match",required=false) String match) {
-        return response(service.state(service.caller(jwt),id,false,reason.reason(),match));
+        var view=service.state(service.caller(jwt),id,false,reason.reason(),match);
+        require(provisioning.syncState(id),503,"KEYCLOAK_SYNC_PENDING","The profile was updated; account synchronization will be retried.");
+        return response(view);
     }
     @DeleteMapping("/users/{id}/deactivation")
     public ResponseEntity<UserView> reactivate(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id,
         @RequestHeader(value="If-Match",required=false) String match) {
-        return response(service.state(service.caller(jwt),id,true,"Administrator reactivation",match));
+        var view=service.state(service.caller(jwt),id,true,"Administrator reactivation",match);
+        require(provisioning.syncState(id),503,"KEYCLOAK_SYNC_PENDING","The profile was updated; account synchronization will be retried.");
+        return response(view);
+    }
+    @PostMapping("/users/{id}/password-reset")
+    public ResponseEntity<Void> resetPassword(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id,@Valid @RequestBody ResetPassword input,
+        @RequestHeader(value="If-Match",required=false) String match) {
+        provisioning.resetPassword(service.caller(jwt),id,match,input.temporaryPassword());
+        return ResponseEntity.noContent().build();
     }
     @GetMapping("/users/{id}/roles")
     public ResponseEntity<?> assignments(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {

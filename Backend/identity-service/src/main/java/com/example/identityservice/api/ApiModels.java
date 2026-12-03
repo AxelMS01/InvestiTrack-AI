@@ -8,16 +8,25 @@ import java.util.*;
 
 public final class ApiModels {
     private ApiModels() {}
-    public record CreateUser(@NotBlank @Size(max=255) String identitySubject,
+    public record CreateUser(@NotBlank @Size(max=255) @Pattern(regexp="[a-zA-Z0-9._@-]+") String username,
         @Size(max=100) String institutionalId, @NotBlank @Email @Size(max=320) String email,
-        @NotBlank @Size(max=250) String displayName, @Size(max=150) String givenName,
-        @Size(max=150) String familyName, @Size(max=20) String locale, Status status,
-        @Size(max=100) List<@NotBlank String> roles) {}
+        @NotBlank @Size(max=250) String displayName,
+        @NotBlank @Size(min=8,max=128) String temporaryPassword,
+        @NotNull @Size(min=1,max=1) List<@NotBlank String> roles) {
+        @Override public String toString() { return "CreateUser[redacted]"; }
+    }
+    public record ImportUser(@NotBlank @Size(max=255) String username,
+        @Size(max=100) String institutionalId, @NotBlank @Email @Size(max=320) String email,
+        @NotBlank @Size(max=250) String displayName,
+        @NotNull @Size(min=1,max=100) List<@NotBlank String> roles) {}
     public record PatchUser(@Size(min=1,max=250) String displayName,
         @Size(max=150) String givenName, @Size(max=150) String familyName,
         @Email @Size(min=1,max=320) String email, @Size(max=100) String institutionalId,
         @Size(max=20) String locale) {}
     public record Reason(@NotBlank @Size(max=2000) String reason) {}
+    public record ResetPassword(@NotBlank @Size(min=8,max=128) String temporaryPassword) {
+        @Override public String toString() { return "ResetPassword[redacted]"; }
+    }
     public record Roles(@NotNull @Size(max=100) List<@NotBlank String> roles,
                         @NotBlank @Size(max=2000) String reason) {}
     public record Resource(@NotBlank String type, @NotNull UUID id, UUID projectId) {}

@@ -53,7 +53,7 @@ public class IdentityRepository {
     }
     public void validateRoles(Collection<String> codes) {
         if (new HashSet<>(codes).size()!=codes.size()) throw new ApiException(400,"DUPLICATE_ROLE","Roles must be unique.");
-        var allowed = catalog().stream().filter(RoleView::assignable).map(RoleView::code).toList();
+        var allowed = catalog().stream().filter(role -> role.assignable()).map(role -> role.code()).toList();
         if (!allowed.containsAll(codes)) throw new ApiException(422,"INVALID_ROLE","Every role must be active and assignable.");
     }
     public void assign(UUID user, Collection<String> roles, UUID actor, String reason) {
