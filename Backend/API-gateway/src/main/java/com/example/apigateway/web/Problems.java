@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -18,7 +19,7 @@ public class Problems {
 
     public Problems(ObjectMapper json) { this.json = json; }
 
-    public Mono<Void> write(ServerWebExchange exchange, HttpStatus status, String code, String detail) {
+    @NonNull public Mono<Void> write(ServerWebExchange exchange, HttpStatus status, String code, String detail) {
         var response = exchange.getResponse();
         if (response.isCommitted()) return Mono.empty();
         var body = new LinkedHashMap<String, Object>();

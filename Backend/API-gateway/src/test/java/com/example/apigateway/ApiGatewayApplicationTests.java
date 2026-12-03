@@ -87,7 +87,7 @@ class ApiGatewayApplicationTests {
     @LocalServerPort int port;
     WebTestClient client;
     @BeforeEach void setup() { client = WebTestClient.bindToServer().baseUrl("http://127.0.0.1:" + port).build(); }
-    @AfterAll static void cleanup() { SERVICES.values().forEach(DisposableServer::disposeNow); JWKS.disposeNow(); }
+    @AfterAll static void cleanup() { SERVICES.values().forEach(server -> server.disposeNow()); JWKS.disposeNow(); }
 
     static String token(List<String> roles, String issuer, String audience, Instant expires, RSAKey key, String scope) throws Exception {
         var claims = new JWTClaimsSet.Builder().subject("institutional-subject")

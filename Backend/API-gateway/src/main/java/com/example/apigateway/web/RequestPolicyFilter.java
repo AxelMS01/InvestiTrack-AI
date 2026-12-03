@@ -3,6 +3,7 @@ package com.example.apigateway.web;
 import com.example.apigateway.config.GatewayProperties;
 import org.springframework.core.io.buffer.*;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.NonNull;
 import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.server.*;
@@ -42,7 +43,7 @@ public class RequestPolicyFilter implements WebFilter {
         return 0;
     }
 
-    @Override public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+    @Override @NonNull public Mono<Void> filter(@NonNull ServerWebExchange exchange, @NonNull WebFilterChain chain) {
         if (!exchange.getRequest().getPath().value().startsWith("/api/v1/")) return chain.filter(exchange);
         return exchange.<Authentication>getPrincipal().flatMap(principal -> {
             long retry = retryAfter(principal.getName());
@@ -63,7 +64,7 @@ public class RequestPolicyFilter implements WebFilter {
                     .defaultIfEmpty(new byte[0])
                     .flatMap(bytes -> {
                         var request = new ServerHttpRequestDecorator(exchange.getRequest()) {
-                            @Override public Flux<DataBuffer> getBody() {
+                            @Override @NonNull public Flux<DataBuffer> getBody() {
                                 return bytes.length == 0 ? Flux.empty() : Flux.defer(() ->
                                         Flux.just(exchange.getResponse().bufferFactory().wrap(bytes)));
                             }

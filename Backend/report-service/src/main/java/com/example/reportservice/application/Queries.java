@@ -27,7 +27,7 @@ public class Queries {
         if(ids.isEmpty())return List.of();
         String types=switch(kind){case "PROJECTS"->"'PROJECT'";case "DEADLINES"->"'ACTIVITY','MILESTONE'";case "EVALUATIONS"->"'EVALUATOR_ASSIGNMENT'";default->throw new IllegalArgumentException();};
         String field=kind.equals("EVALUATIONS")?"proposalId":"projectId";
-        var parameters=map("ids",ids.stream().map(UUID::toString).toList());
+        var parameters=map("ids",ids.stream().map(id -> id.toString()).toList());
         var sql=new StringBuilder("select state,received_at from projection_state where not deleted and aggregate_type in ("+types+") and state->>'"+field+"' in (:ids)");
         var fields=Map.of("researchArea","researchAreaCode","status","status","coordinatorId","coordinatorUserId","responsibleUserId","responsibleUserId","projectId","projectId","type","resourceType","evaluatorUserId","evaluatorUserId");
         fields.forEach((input,column)->{if(kind.equals("EVALUATIONS")&&input.equals("status"))column="proposalStatus";if(filters.containsKey(input)){sql.append(" and state->>'").append(column).append("' = :").append(input);parameters.put(input,filters.get(input));}});
@@ -70,7 +70,7 @@ public class Queries {
         var projects=rows("PROJECTS",ids,filters);
         var selected=new HashSet<UUID>();projects.forEach(p->selected.add(UUID.fromString(p.get("projectId").toString())));
         var deadlines=rows("DEADLINES",selected,Map.of());
-        var grouped=new TreeMap<String,Long>();projects.forEach(p->grouped.merge(p.get("status").toString(),1L,Long::sum));
+        var grouped=new TreeMap<String,Long>();projects.forEach(p->grouped.merge(p.get("status").toString(),1L,(left,right) -> left + right));
         var evaluationFilters=new HashMap<String,String>();
         for(String field:List.of("researchArea","from","to"))if(filters.containsKey(field))evaluationFilters.put(field,filters.get(field));
         var evaluations= view.equals("coordinator")?rows("EVALUATIONS",scope(caller,"PROPOSAL"),evaluationFilters):List.<Map<String,Object>>of();

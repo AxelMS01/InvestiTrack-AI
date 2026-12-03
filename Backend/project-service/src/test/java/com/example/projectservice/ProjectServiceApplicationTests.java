@@ -17,7 +17,6 @@ import org.springframework.test.web.servlet.request.*;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
-import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -130,7 +129,7 @@ class ProjectServiceApplicationTests {
         mvc.perform(get(path).with(as(outsider))).andExpect(status().isNotFound());
     }
     @Test void weightedProgressExcludesCancelledWorkAndUsesActualCompletions()throws Exception {
-        String path=projectPath(create());var first=addActivity(path,1);var second=addActivity(path,3);var cancelled=addActivity(path,9);
+        String path=projectPath(create());var first=addActivity(path,1);addActivity(path,3);var cancelled=addActivity(path,9);
         activityTransition(path+"/activities/"+cancelled.get("id"),"CANCELLED");activityTransition(path+"/activities/"+first.get("id"),"IN_PROGRESS");activityTransition(path+"/activities/"+first.get("id"),"COMPLETED");
         mvc.perform(get(path+"/progress").with(as(owner))).andExpect(status().isOk()).andExpect(jsonPath("$.progressPercent").value(25.0)).andExpect(jsonPath("$.totalWeight").value(4));
         mvc.perform(post(path+"/transitions").with(as(coordinator)).header("If-Match",etag(path,coordinator)).contentType("application/json").content("{\"targetStatus\":\"COMPLETED\"}")).andExpect(status().isConflict());

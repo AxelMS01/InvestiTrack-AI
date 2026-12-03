@@ -8,7 +8,6 @@ import org.junit.jupiter.api.*;
 import org.springframework.security.oauth2.jwt.Jwt;
 import tools.jackson.databind.ObjectMapper;
 import java.net.*;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -16,7 +15,7 @@ import static org.assertj.core.api.Assertions.*;
 
 class RemoteServicesTests {
     HttpServer server;ObjectMapper json=new ObjectMapper();RemoteServices remote;
-    AtomicReference<Map<String,Object>> response=new AtomicReference<>();AtomicReference<String> authorization=new AtomicReference<>();AtomicReference<Map> body=new AtomicReference<>();int status=200;
+    AtomicReference<Map<String,Object>> response=new AtomicReference<>();AtomicReference<String> authorization=new AtomicReference<>();AtomicReference<Map<?,?>> body=new AtomicReference<>();int status=200;
     @BeforeEach void setup() throws Exception {
         server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         server.createContext("/",exchange->{authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));byte[] input=exchange.getRequestBody().readAllBytes();if(input.length>0)body.set(json.readValue(input,Map.class));byte[] bytes=json.writeValueAsBytes(response.get());exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(status,bytes.length);exchange.getResponseBody().write(bytes);exchange.close();});server.start();

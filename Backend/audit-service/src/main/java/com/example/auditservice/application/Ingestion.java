@@ -39,7 +39,8 @@ public class Ingestion {
             require(type.matches("[A-Z][A-Za-z0-9_]{0,99}")&&type.equals(route[1])&&producer.equals(e.get("producer")),400,"PRODUCER_MISMATCH","Producer and event type must match the broker route.");
             require(e.get("eventVersion") instanceof Number n&&new java.math.BigDecimal(n.toString()).compareTo(java.math.BigDecimal.ONE)==0,400,"UNSUPPORTED_EVENT_VERSION","Only event version 1 is supported.");
             var aggregate=(Map<String,Object>)e.get("aggregate");var actor=(Map<String,Object>)e.get("actor");var data=(Map<String,Object>)e.get("data");
-            require(aggregate!=null&&actor!=null&&data!=null&&aggregate.get("version") instanceof Number n&&new java.math.BigDecimal(n.toString()).scale()<=0&&n.longValue()>0,400,"INVALID_EVENT","Missing aggregate, actor or event data.");
+            if(aggregate==null||actor==null||data==null)throw new ApiException(400,"INVALID_EVENT","Missing aggregate, actor or event data.");
+            require(aggregate.get("version") instanceof Number n&&new java.math.BigDecimal(n.toString()).scale()<=0&&n.longValue()>0,400,"INVALID_EVENT","Missing aggregate, actor or event data.");
             var metadata=new LinkedHashMap<String,Object>(data);metadata.put("aggregateVersion",aggregate.get("version"));
             UUID aggregateId=UUID.fromString(text(aggregate,"id"));String resourceType=text(aggregate,"type");
             if(resourceType.equals("PROJECT")) {

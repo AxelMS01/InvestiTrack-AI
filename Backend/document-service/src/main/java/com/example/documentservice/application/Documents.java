@@ -221,7 +221,7 @@ public class Documents {
     public static long access(Map<String,Object> d){return ((Number)d.get("accessVersion")).longValue();}
     private static boolean sameParent(Context a,Context b){return Objects.equals(a.projectId(),b.projectId())&&Objects.equals(a.proposalId(),b.proposalId());}
     private void unheld(Map<String,Object> doc){require(store.one("select id from document_hold where document_id=:id limit 1",map("id",doc.get("id"))).isEmpty(),409,"DOCUMENT_IN_USE","A durable project reference prevents this change.");}
-    private static void etag(Map<String,Object> doc,String match){require(match!=null,428,"PRECONDITION_REQUIRED","If-Match is required.");require(match.equals("\""+doc.get("version")+"\""),412,"PRECONDITION_FAILED","The document changed. Refresh before retrying.");}
+    private static void etag(Map<String,Object> doc,String match){if(match==null)throw new ApiException(428,"PRECONDITION_REQUIRED","If-Match is required.");require(match.equals("\""+doc.get("version")+"\""),412,"PRECONDITION_FAILED","The document changed. Refresh before retrying.");}
     private static Map<String,Object> view(Map<String,Object> d){var r=new LinkedHashMap<>(d);r.remove("currentVersionNumber");r.put("documentVersion",number(d));return r;}
     private static Map<String,Object> versionView(Map<String,Object> v){var result=new LinkedHashMap<>(v);result.remove("storageKey");return result;}
     @SuppressWarnings("unchecked")
