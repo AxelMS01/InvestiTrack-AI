@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+!.env.*.example
+/MOCK_PROJECTS_REPORT.txt
+
+# Local secrets and generated reports
+**/.env
+**/.env.docker
+!**/.env.example
+MOCK_PROJECTS_REPORT.txt
+
+.maven-repository/
+.maven-user-home/
+**/__pycache__/
+**/target/
