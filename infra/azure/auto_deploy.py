@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Deploy reviewed application-only commits; fail closed on unexpected changes."""
-import fcntl
+try:
+    import fcntl
+except ModuleNotFoundError:  # Windows can run the unit tests, but cannot safely run the deployer.
+    fcntl = None
 import json
 import os
 from pathlib import Path
@@ -170,6 +173,8 @@ def deploy():
 
 
 def main():
+    if fcntl is None:
+        raise RuntimeError('Automatic deployment requires POSIX file locking (fcntl).')
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STATE / 'lock').open('w') as lock:
         try:

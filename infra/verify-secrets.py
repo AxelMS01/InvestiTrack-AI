@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SECRET = re.compile(rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\beyJ[A-Za-z0-9_-]{16,}\.eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b")
+SECRET = re.compile(rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\beyJ[A-Za-z0-9_-]{16,}\.eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b|\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b")
 SENSITIVE_NAME = re.compile(r"(^|/)(\.env(?:[.]|$)|\.idea/|\.gradle/|target/|build/|__pycache__/|http-client(?:\.private)?\.env\.json$)|\.(pem|key|p12|pfx|jks|class|pyc|war)$", re.I)
 JAVA_SERVICES = ("api-gateway", "identity-service", "proposal-service", "project-service", "document-service", "report-service", "audit-service")
 

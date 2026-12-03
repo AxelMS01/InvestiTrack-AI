@@ -16,6 +16,34 @@
     }
   ],
   "paths": {
+    "/api/v1/users/import-existing": {
+      "post": {
+        "summary": "Import an existing Keycloak account into Identity",
+        "description": "Administrative maintenance endpoint on Identity; not included in the public Gateway route allowlist.",
+        "operationId": "post__api_v1_users_import_existing",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ImportUser" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing or imported application profile",
+            "headers": { "ETag": { "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } }
+          },
+          "400": { "description": "Invalid request", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "401": { "description": "Unauthenticated", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "403": { "description": "Administrator role required", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "409": { "description": "Conflicting account", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "422": { "description": "Domain validation", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+          "503": { "description": "Required dependency unavailable", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "summary": "Current profile",
@@ -2517,6 +2545,17 @@
       }
     },
     "schemas": {
+      "ImportUser": {
+        "type": "object",
+        "required": ["username", "email", "displayName", "roles"],
+        "properties": {
+          "username": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "institutionalId": { "type": ["string", "null"], "maxLength": 100 },
+          "email": { "type": "string", "format": "email", "minLength": 1, "maxLength": 320 },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 250 },
+          "roles": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "type": "string", "minLength": 1 } }
+        }
+      },
       "Status": {
         "type": "string",
         "enum": [

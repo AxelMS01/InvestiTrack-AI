@@ -23,6 +23,7 @@ dist/
 node_modules/
 .gradle/
 .mvn-home/
+.npm-cache/
 coverage/
 playwright-report/
 test-results/

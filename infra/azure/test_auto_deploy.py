@@ -7,6 +7,14 @@ import auto_deploy as deploy
 
 
 class SelectionTests(unittest.TestCase):
+    def test_missing_posix_lock_fails_before_touching_state_or_deploying(self):
+        with patch.object(deploy, 'fcntl', None), patch.object(deploy, 'STATE') as state, \
+             patch.object(deploy, 'deploy') as run_deploy:
+            with self.assertRaisesRegex(RuntimeError, 'requires POSIX file locking'):
+                deploy.main()
+        state.mkdir.assert_not_called()
+        run_deploy.assert_not_called()
+
     def test_maps_application_changes_and_ignores_docs(self):
         self.assertEqual(deploy.changed_services([
             'docs/readme.md', 'front/src/App.tsx',
