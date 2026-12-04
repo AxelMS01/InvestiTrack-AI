@@ -2,13 +2,19 @@
 .env
 .env.*
 !.env.example
-!.env.docker.example
-!.env.integration.example
+!.env.*.example
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
 Backend/**/.env
 Backend/**/.env.*
 !Backend/**/.env.example
 !Backend/**/.env.docker.example
 !Backend/**/.env.integration.example
+
+# Local secrets and generated reports
+MOCK_PROJECTS_REPORT.txt
 
 # IDE metadata
 .idea/
@@ -23,10 +29,14 @@ dist/
 node_modules/
 .gradle/
 .mvn-home/
+.maven-repository/
+.maven-user-home/
 coverage/
 playwright-report/
 test-results/
 *.tsbuildinfo
+**/__pycache__/
+**/target/
 
 # Private HTTP client environments
 **/http/*private*.json
@@ -36,4 +46,3 @@ Backend/API-gateway/http/http-client.env.json
 *.p12
 *.pfx
 *.jks
-__pycache__/

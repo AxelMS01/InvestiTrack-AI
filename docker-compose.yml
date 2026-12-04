@@ -12,6 +12,7 @@ services:
       REPORTING_DB_PASSWORD: ${REPORTING_DB_PASSWORD:?Set REPORTING_DB_PASSWORD}
       AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:?Set AUDIT_DB_PASSWORD}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./infra/postgres/init/001-databases.sh:/docker-entrypoint-initdb.d/001-databases.sh:ro
@@ -97,6 +98,7 @@ services:
       DOCUMENT_CLIENT_SECRET: ${DOCUMENT_CLIENT_SECRET:-}
       REPORT_CLIENT_SECRET: ${REPORT_CLIENT_SECRET:-}
       AUDIT_CLIENT_SECRET: ${AUDIT_CLIENT_SECRET:-}
+      AI_CLIENT_SECRET: ${AI_CLIENT_SECRET:?Set AI_CLIENT_SECRET}
       SCANNER_CLIENT_SECRET: ${SCANNER_CLIENT_SECRET:-}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
     volumes:
@@ -362,6 +364,46 @@ services:
       retries: 35
     mem_limit: 640m
 
+  ai-service:
+    build: ./Backend/ai-service
+    environment:
+      PORT: 8086
+      DB_HOST: postgres
+      DB_PORT: 5432
+      AGENT_DB: ai_db
+      DB_USER: ai
+      DB_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      OIDC_ISSUER_URI: http://localhost:8080/realms/investitrack
+      OIDC_JWK_SET_URI: http://keycloak:8080/realms/investitrack/protocol/openid-connect/certs
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-research-platform-api}
+      DOCUMENT_SERVICE_TOKEN_URI: http://keycloak:8080/realms/investitrack/protocol/openid-connect/token
+      DOCUMENT_SERVICE_CLIENT_ID: ai-service
+      DOCUMENT_SERVICE_CLIENT_SECRET: ${AI_CLIENT_SECRET:?Set AI_CLIENT_SECRET}
+      DOCUMENT_SERVICE_AUDIENCE: document-service
+      DOCUMENT_SERVICE_INDEX_SCOPE: document:index
+      DOCUMENT_SERVICE_SOURCE_SCOPE: document:source
+      DOCUMENT_SERVICE_URL: http://document-service:8084
+      PROJECT_SERVICE_URL: http://project-service:8083
+      PROPOSAL_SERVICE_URL: http://proposal-service:8082
+      REPORT_SERVICE_URL: http://report-service:8085
+    depends_on:
+      postgres: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+      document-service: {condition: service_healthy}
+      project-service: {condition: service_healthy}
+      proposal-service: {condition: service_healthy}
+      report-service: {condition: service_healthy}
+    networks: [backend]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8086; printf 'GET /actuator/health/liveness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+      interval: 5s
+      timeout: 4s
+      retries: 35
+    mem_limit: 512m
+
   audit-service:
     build: ./Backend/audit-service
     environment:
@@ -401,7 +443,7 @@ services:
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-research-platform-api}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
       RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-120}
-      DISABLED_ROUTE_OWNERS: ${DISABLED_ROUTE_OWNERS-ai,notification}
+      DISABLED_ROUTE_OWNERS: ${DISABLED_ROUTE_OWNERS-notification}
       IDENTITY_SERVICE_URL: http://identity-service:8081
       PROPOSAL_SERVICE_URL: http://proposal-service:8082
       PROJECT_SERVICE_URL: http://project-service:8083
@@ -418,6 +460,7 @@ services:
       document-service: {condition: service_healthy}
       report-service: {condition: service_healthy}
       audit-service: {condition: service_healthy}
+      ai-service: {condition: service_healthy}
     networks: [backend, edge]
     restart: unless-stopped
     healthcheck:

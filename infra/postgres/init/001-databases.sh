@@ -21,6 +21,7 @@ create_user_and_database project PROJECT_DB_PASSWORD
 create_user_and_database document DOCUMENT_DB_PASSWORD
 create_user_and_database reporting REPORTING_DB_PASSWORD
 create_user_and_database audit AUDIT_DB_PASSWORD
+create_user_and_database ai AI_DB_PASSWORD
 create_user_and_database keycloak KEYCLOAK_DB_PASSWORD
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'

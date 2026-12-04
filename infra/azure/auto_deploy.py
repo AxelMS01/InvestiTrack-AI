@@ -23,6 +23,7 @@ SERVICES = {
     'project-service': 'Backend/project-service/',
     'document-service': 'Backend/document-service/',
     'report-service': 'Backend/report-service/',
+    'ai-service': 'Backend/ai-service/',
     'audit-service': 'Backend/audit-service/',
     'api-gateway': 'Backend/API-gateway/',
     'frontend': 'front/',

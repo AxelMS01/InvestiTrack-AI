@@ -1,0 +1,38 @@
+services:
+  agent-postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: agent_db
+      POSTGRES_USER: ${DB_USER:-ai}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in ai-service/.env}
+    volumes:
+      - agent-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [investitrack]
+  ai-service:
+    build: .
+    image: investitrack-ai:local
+    env_file: .env
+    environment:
+      PORT: 8086
+      DB_HOST: agent-postgres
+      DB_PORT: 5432
+      AGENT_DB: agent_db
+      DB_USER: ${DB_USER:-ai}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in ai-service/.env}
+    ports: ["127.0.0.1:8086:8086"]
+    depends_on:
+      agent-postgres:
+        condition: service_healthy
+    networks: [investitrack]
+    restart: unless-stopped
+volumes:
+  agent-postgres-data:
+networks:
+  investitrack:
+    external: true
