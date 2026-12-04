@@ -1,5 +1,13 @@
 # InvestiTrack AI en Azure: registro de despliegue
 
+**Mitigación posterior:** tras un error de memoria al cargar 50 000 000 bytes, el proxy público limita temporalmente el contenido documental a 5 000 000 bytes. La configuración anterior está en `/home/azureuser/.investitrack-backups/pre-final-20261204T074339Z/nginx-before-memory-mitigation.conf`; no restaurarla hasta validar y desplegar la corrección de memoria.
+
+## Estado posterior — 4 de diciembre de 2026
+
+Commit desplegado `356b86cd6f42695cddf5aeb6fb543390514f9355`; CI del commit exacto aprobada. Se aplicaron ambos archivos Compose de producción con el perfil `document-scan`, conservando HTTPS y el temporizador automático inactivo. Las 17 unidades de larga duración informaron salud. Tras resolver una redirección de Nginx en la creación de cargas, el recorrido sintético completo de carga, antivirus, extracción, indexación, Gemini, referencia y aislamiento aprobó en Azure. Véase `FINAL_RELEASE_REPORT.md` para límites de las comprobaciones y pendientes. Los apartados siguientes son históricos.
+
+El respaldo protegido y las imágenes previas se conservan bajo `/home/azureuser/.investitrack-backups/pre-final-20261204T074339Z` y las etiquetas `investitrack-recovery/*:pre-final-20261204t074339z`; se restauraron las bases en un PostgreSQL aislado, sin ensayar la recuperación integral de objetos, colas y aplicación. La configuración anterior del proxy se conservó en ese respaldo.
+
 ## Integración final — 4 de diciembre de 2026
 
 La VM se inspeccionó en `df411c8`; la candidata local `a2efea8` no se desplegó. Los contenedores principales informaron salud, HTTPS y OIDC respondieron 200 y el temporizador automático permanecía inactivo. Véase `FINAL_RELEASE_REPORT.md` para resultados, limitaciones y bloqueos actuales; los registros siguientes son históricos.

@@ -10,6 +10,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.io.InputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.Semaphore;
@@ -64,10 +68,7 @@ public class Documents {
             remote.context(caller,input.context());
             require(input.sizeBytes()<=maximum,413,"OBJECT_TOO_LARGE","The upload exceeds the permitted size.");
             require(contentLength<0||contentLength==input.sizeBytes(),413,"UPLOAD_SIZE_MISMATCH","The upload size differs from its declaration.");
-            byte[] bytes;
-            try { bytes=stream.readNBytes(Math.toIntExact(input.sizeBytes())+1); }
-            catch(IOException error) { throw new ApiException(400,"UPLOAD_INTERRUPTED","The upload could not be read."); }
-            return commit(caller,id,session,input,bytes);
+            return stageAndCommit(caller,id,session,input,stream);
         } finally { uploadSlot.release(); }
     }
     public Map<String,Object> complete(Caller caller,UUID id) {
@@ -76,12 +77,31 @@ public class Documents {
         require("INITIALIZED".equals(session.get("status"))&&((Instant)session.get("expiresAt")).isAfter(Instant.now()),409,"UPLOAD_EXPIRED_OR_CANCELLED","The upload is no longer active.");
         Upload input=store.json().convertValue(session.get("requestBody"),Upload.class);remote.context(caller,input.context());
         require(input.sizeBytes()<=maximum,413,"OBJECT_TOO_LARGE","The upload exceeds the permitted size.");
-        byte[] bytes=storage.read(session.get("temporaryStorageKey").toString(),input.sizeBytes());
-        return commit(caller,id,session,input,bytes);
+        require(uploadSlot.tryAcquire(),429,"UPLOAD_BUSY","Another upload is being processed.");
+        try(var stream=storage.readStream(session.get("temporaryStorageKey").toString())) {
+            return stageAndCommit(caller,id,session,input,stream);
+        } catch(IOException error) {throw new ApiException(400,"UPLOAD_INTERRUPTED","The upload could not be read.");}
+        finally {uploadSlot.release();}
     }
-    private Map<String,Object> commit(Caller caller,UUID id,Map<String,Object> session,Upload input,byte[] bytes) {
-        require(bytes.length==input.sizeBytes()&&FileRules.sha256(bytes).equals(input.sha256()),422,"UPLOAD_INTEGRITY_MISMATCH","The object size or checksum differs from the declaration.");
-        require(FileRules.matches(bytes,input.contentType()),415,"FILE_SIGNATURE_MISMATCH","The file signature does not match an approved format.");
+    private Map<String,Object> stageAndCommit(Caller caller,UUID id,Map<String,Object> session,Upload input,InputStream stream) {
+        Path path=null;
+        try {
+            path=Files.createTempFile("investitrack-upload-", ".tmp");
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");long total=0;byte[] buffer=new byte[64*1024];
+            try(var output=Files.newOutputStream(path)) {
+                int count;while((count=stream.read(buffer))!=-1) {
+                    total+=count;require(total<=input.sizeBytes(),413,"UPLOAD_SIZE_MISMATCH","The upload exceeds its declared size.");
+                    digest.update(buffer,0,count);output.write(buffer,0,count);
+                }
+            }
+            require(total==input.sizeBytes()&&HexFormat.of().formatHex(digest.digest()).equals(input.sha256()),422,"UPLOAD_INTEGRITY_MISMATCH","The object size or checksum differs from the declaration.");
+            require(FileRules.matches(path,input.contentType()),415,"FILE_SIGNATURE_MISMATCH","The file signature does not match an approved format.");
+            return commit(caller,id,session,input,path);
+        } catch(IOException error) {throw new ApiException(400,"UPLOAD_INTERRUPTED","The upload could not be read.");}
+        catch(NoSuchAlgorithmException error) {throw new IllegalStateException(error);}
+        finally {if(path!=null)try {Files.deleteIfExists(path);} catch(IOException ignored) {}}
+    }
+    private Map<String,Object> commit(Caller caller,UUID id,Map<String,Object> session,Upload input,Path path) {
         Map<String,Object> doc;int number=1;
         if(session.get("targetDocumentId")==null) {
             UUID document=UUID.randomUUID();doc=map("id",document,"logicalName",input.fileName(),"documentType",input.documentType(),"classification",input.classification().name(),
@@ -95,7 +115,7 @@ public class Documents {
         }
         UUID version=UUID.randomUUID();String committed="documents/controlled/"+id;
         // Replaying an unexpired PUT URL can only change the temporary key, never these validated bytes.
-        storage.write(committed,bytes,input.contentType());
+        storage.writeFile(committed,path,input.sizeBytes(),input.contentType());
         store.insert("document_version",map("id",version,"documentId",doc.get("id"),"versionNumber",number,"originalFileName",input.fileName(),"declaredContentType",input.contentType(),
             "detectedContentType",input.contentType(),"sizeBytes",input.sizeBytes(),"sha256",input.sha256(),"storageKey",committed,"processingStatus","SCANNING","uploadedBy",caller.id()));
         UUID job=job(version,"MALWARE_SCAN");
