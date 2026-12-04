@@ -25,7 +25,8 @@ def main():
                if c.get("clientId") == "text-extractor"]
     if len(clients) > 1:
         raise SystemExit("Duplicate extractor identities")
-    if not clients:
+    created = not clients
+    if created:
         realm.request(path, "POST", {"clientId": "text-extractor", "enabled": True, "protocol": "openid-connect",
                       "publicClient": False, "clientAuthenticatorType": "client-secret", "secret": secret,
                       "standardFlowEnabled": False, "directAccessGrantsEnabled": False,
@@ -42,6 +43,13 @@ def main():
     client_path = path + "/" + quote(client["id"], safe="")
     scope_path = client_path + "/default-client-scopes"
     attached = realm.request(scope_path, token=token)
+    if created:
+        # Keycloak may attach realm defaults even when creation requests an empty list.
+        # Remove them only from the new dedicated client; never change existing clients.
+        for item in attached:
+            if item.get("name") not in {"document:extract", "document:process"}:
+                realm.request(scope_path + "/" + quote(item["id"], safe=""), "DELETE", token=token)
+        attached = realm.request(scope_path, token=token)
     if any(item.get("name") not in {"document:extract", "document:process"} for item in attached):
         raise SystemExit("Extractor identity has unexpected default scopes")
     for scope in scopes:
