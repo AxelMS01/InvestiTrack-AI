@@ -12,7 +12,7 @@ export function InstitutionalDashboardPage({ roleOverride }: { roleOverride?: Ro
     <section className="space-y-5">
       <h1 className="text-2xl font-semibold">Panel de {user.name}</h1>
       <div className="flex flex-wrap gap-3">
-        {can(role, 'proposal:read') && (
+        {role !== 'reviewer' && can(role, 'proposal:read') && (
           <Link className="btn-secondary" to="/propuestas">
             Propuestas
           </Link>

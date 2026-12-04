@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { z } from 'zod';
 import { ApiError, request } from '../../api/http-client';
 import { entityPath, id, numbered, page, params, write } from '../../api/institutional';
-import { readAll } from '../../api/institutional-workflow.api';
+import { readAll, workflowApi } from '../../api/institutional-workflow.api';
 import { useAuth } from '../auth/auth-context';
 import { userRoles } from '../../types/user';
 import { CursorNavigation, Field, Form, QueryStatus, Select } from '../shared/institutional-ui';
@@ -84,6 +84,7 @@ type Context = {
   project: Project;
   manage: boolean;
   coordinator: boolean;
+  evaluatorManager: boolean;
   userId: string;
   grants: string[];
 };
@@ -147,6 +148,7 @@ export function InstitutionalProjectWorkspace({ section }: { section: Section })
     project,
     manage: manager || owner,
     coordinator,
+    evaluatorManager: manager,
     userId: user.id,
     grants: writer
       ? [
@@ -360,7 +362,7 @@ function MemberName({ projectId, userId }: { projectId: string; userId: string }
   );
 }
 
-function Members({ path, project, manage }: Context) {
+function Members({ path, project, manage, evaluatorManager }: Context) {
   const { query, pagination } = useCollection(path, `${path}/members`, memberSchema);
   const allMembers = useQuery({
     queryKey: ['institutional', 'project-workspace', path, 'selector', 'members'],
@@ -385,6 +387,24 @@ function Members({ path, project, manage }: Context) {
       project.version,
     ),
   );
+  const evaluators = useQuery({
+    queryKey: ['institutional', 'project-workspace', path, 'evaluators'],
+    enabled: evaluatorManager,
+    queryFn: ({ signal }) => workflowApi.evaluators(signal),
+  });
+  const assignEvaluator = useSave(workKey(path), (form: FormData) =>
+    write(
+      `${path}/members`,
+      memberSchema,
+      'POST',
+      {
+        userId: id.parse(field(form, 'evaluator')),
+        projectRole: 'EVALUATOR',
+        permissions: [],
+      },
+      project.version,
+    ),
+  );
   return (
     <div className="space-y-4">
       <QueryStatus query={query} />
@@ -394,10 +414,37 @@ function Members({ path, project, manage }: Context) {
           key={`${member.userId}:${member.version}`}
           path={path}
           member={member}
-          edit={manage && member.userId !== project.principalResearcherId}
+          edit={
+            manage &&
+            member.userId !== project.principalResearcherId &&
+            (member.projectRole !== 'EVALUATOR' || evaluatorManager)
+          }
         />
       ))}
       {pagination}
+      {evaluatorManager && (
+        <Form
+          label="Asignar evaluador al proyecto"
+          submit={assignEvaluator.mutate}
+          busy={assignEvaluator.isPending}
+          success={assignEvaluator.isSuccess}
+          error={assignEvaluator.error}
+        >
+          <QueryStatus query={evaluators} />
+          {evaluators.data && allMembers.data && (
+            <Select
+              name="evaluator"
+              label="Evaluador"
+              required
+              options={evaluators.data
+                .filter(
+                  (candidate) => !allMembers.data.some((member) => member.userId === candidate.id),
+                )
+                .map((candidate) => ({ value: candidate.id, label: candidate.displayName }))}
+            />
+          )}
+        </Form>
+      )}
       {manage && (
         <Form
           label="Agregar estudiante"
@@ -441,7 +488,8 @@ function MemberRow({ member, path, edit }: { member: Member; path: string; edit:
   return (
     <article className="rounded-lg border border-line p-4 space-y-3">
       <p className="break-all">
-        {member.displayName ?? 'Nombre no disponible'} · {member.projectRole} · {member.status}
+        {member.displayName ?? 'Nombre no disponible'} ·{' '}
+        {member.projectRole === 'EVALUATOR' ? 'Evaluador' : member.projectRole} · {member.status}
       </p>
       {edit && (
         <details>

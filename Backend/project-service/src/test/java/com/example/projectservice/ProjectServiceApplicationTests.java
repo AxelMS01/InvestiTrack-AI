@@ -83,6 +83,23 @@ class ProjectServiceApplicationTests {
     void activityTransition(String path,String status)throws Exception {mvc.perform(post(path+"/transitions").with(as(owner)).header("If-Match",etag(path,owner)).contentType("application/json").content(body(map("targetStatus",status)))).andExpect(status().isOk());}
     long count(String table){return ((Number)store.query("select count(*) as count from "+table,Map.of()).getFirst().get("count")).longValue();}
 
+    @Test void evaluatorProjectAssignmentIsScopedReadOnlyAndRevocable() throws Exception {
+        UUID evaluator=UUID.randomUUID(), other=UUID.randomUUID();
+        profiles.put(evaluator,Set.of("EVALUATOR")); profiles.put(other,Set.of("EVALUATOR"));
+        var project=create(); String path=projectPath(project); String another=projectPath(create());
+        var input=body(map("userId",evaluator,"projectRole","EVALUATOR","permissions",List.of()));
+        mvc.perform(post(path+"/members").with(as(owner)).header("If-Match",etag(path,owner)).contentType("application/json").content(input)).andExpect(status().isForbidden());
+        mvc.perform(post(path+"/members").with(as(coordinator)).header("If-Match",etag(path,coordinator)).contentType("application/json").content(input)).andExpect(status().isCreated());
+        mvc.perform(get(path).with(as(evaluator))).andExpect(status().isOk());
+        mvc.perform(get(another).with(as(evaluator))).andExpect(status().isNotFound());
+        mvc.perform(get(path).with(as(other))).andExpect(status().isNotFound());
+        var list=decoded(mvc.perform(get("/api/v1/projects").with(as(evaluator))).andExpect(status().isOk()).andReturn());
+        assertThat((List<?>)list.get("items")).hasSize(1);
+        mvc.perform(patch(path).with(as(evaluator)).header("If-Match",etag(path,evaluator)).contentType("application/json").content(body(map("title","Changed")))).andExpect(status().isForbidden());
+        mvc.perform(delete(path+"/members/"+evaluator).with(as(coordinator)).header("If-Match",etag(path+"/members/"+evaluator,coordinator))).andExpect(status().isNoContent());
+        mvc.perform(get(path).with(as(evaluator))).andExpect(status().isNotFound());
+    }
+
     @Test void publicAuthenticationAndLiveRolesAreEnforced()throws Exception {
         mvc.perform(get("/api/v1/projects").header("X-Correlation-ID","test-401")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED")).andExpect(jsonPath("$.correlationId").value("test-401"));
         mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
