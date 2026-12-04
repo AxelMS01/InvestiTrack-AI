@@ -34,3 +34,26 @@ CREATE TABLE IF NOT EXISTS ai_source_references (
     excerpt TEXT NOT NULL,
     document_version INTEGER NOT NULL
 );
+ALTER TABLE ai_source_references ADD COLUMN IF NOT EXISTS page INTEGER;
+ALTER TABLE ai_source_references ADD COLUMN IF NOT EXISTS section TEXT;
+ALTER TABLE ai_source_references ADD COLUMN IF NOT EXISTS access_version BIGINT;
+
+CREATE TABLE IF NOT EXISTS ai_document_index_jobs (
+    document_id UUID NOT NULL,
+    document_version INTEGER NOT NULL,
+    extraction_id UUID NOT NULL,
+    indexed_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (document_id, document_version, extraction_id)
+);
+CREATE TABLE IF NOT EXISTS ai_document_chunks (
+    document_id UUID NOT NULL,
+    document_version INTEGER NOT NULL,
+    extraction_id UUID NOT NULL,
+    position INTEGER NOT NULL,
+    page INTEGER,
+    section TEXT,
+    content TEXT NOT NULL,
+    search_vector tsvector GENERATED ALWAYS AS (to_tsvector('simple', content)) STORED,
+    PRIMARY KEY (document_id, document_version, extraction_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_document_chunks_search ON ai_document_chunks USING GIN(search_vector);

@@ -100,6 +100,7 @@ services:
       AUDIT_CLIENT_SECRET: ${AUDIT_CLIENT_SECRET:-}
       AI_CLIENT_SECRET: ${AI_CLIENT_SECRET:?Set AI_CLIENT_SECRET}
       SCANNER_CLIENT_SECRET: ${SCANNER_CLIENT_SECRET:-}
+      EXTRACTOR_CLIENT_SECRET: ${EXTRACTOR_CLIENT_SECRET:-}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
     volumes:
       - ./infra/keycloak/investitrack-realm.json:/opt/keycloak/data/import/investitrack-realm.json:ro
@@ -330,6 +331,28 @@ services:
       timeout: 3s
       retries: 20
 
+  text-extractor:
+    build: ./infra/text-extractor
+    profiles: [document-scan]
+    environment:
+      RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS}
+      EXTRACTOR_CLIENT_SECRET: ${EXTRACTOR_CLIENT_SECRET:-}
+    depends_on:
+      document-service: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+    networks: [backend]
+    restart: unless-stopped
+    stop_grace_period: 180s
+    mem_limit: 512m
+    cpus: 0.75
+    healthcheck:
+      test: ["CMD", "python", "-c", "import pathlib,time; p=pathlib.Path('/tmp/extractor-ready'); exit(0 if p.exists() and time.time()-p.stat().st_mtime < 180 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   report-service:
     build: ./Backend/report-service
     environment:
@@ -389,6 +412,10 @@ services:
       PROPOSAL_SERVICE_URL: http://proposal-service:8082
       REPORT_SERVICE_URL: http://report-service:8085
       IDENTITY_SERVICE_URL: http://identity-service:8081
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER}
+      RAG_INDEXING_ENABLED: ${RAG_INDEXING_ENABLED:-true}
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS}
     depends_on:
       postgres: {condition: service_healthy}
       keycloak: {condition: service_healthy}

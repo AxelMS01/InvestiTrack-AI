@@ -22,6 +22,8 @@ export interface AssistantSource {
   title: string;
   excerpt: string;
   version: number;
+  page?: number | null;
+  section?: string | null;
 }
 export interface AssistantAnswer {
   id: string;

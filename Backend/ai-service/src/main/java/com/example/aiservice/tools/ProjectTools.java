@@ -65,7 +65,6 @@ public class ProjectTools {
         return CallerToolContext.with(toolContext, () -> documents.getDocument(documentId));
     }
 
-    @Tool(description = "Retrieve extracted indexing text for an authorized document version. Use only after the caller has access to the document.")
     public Object getDocumentIndexingContent(
             @ToolParam(description = "UUID of the document") String documentId,
             @ToolParam(description = "Document version number") int documentVersion,
