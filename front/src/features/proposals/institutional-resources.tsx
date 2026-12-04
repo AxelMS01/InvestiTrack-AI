@@ -4,15 +4,15 @@ import { z } from 'zod';
 import { request } from '../../api/http-client';
 import { id, page, params, write } from '../../api/institutional';
 import type { InstitutionalProposal } from '../../api/institutional-workflow.api';
-import { Field, Form, QueryStatus, Select } from '../shared/institutional-ui';
+import { Field, Form, QueryStatus } from '../shared/institutional-ui';
 import { field, useSave } from '../shared/institutional-forms';
+import { DocumentSelect, StudentSelect } from '../shared/entity-select';
 
 const researcher = z.object({
   userId: id,
   proposalRole: z.string(),
   responsibility: z.string().nullish(),
 });
-const roles = ['RESEARCHER', 'STUDENT', 'COLLABORATOR'];
 
 export function ProposalResources({
   item,
@@ -34,7 +34,9 @@ export function ProposalResources({
       user ? 'PATCH' : 'POST',
       {
         userId: user ?? id.parse(field(form, 'user')),
-        proposalRole: field(form, 'role'),
+        proposalRole: user
+          ? members.data?.items.find((entry) => entry.userId === user)?.proposalRole
+          : 'STUDENT',
         responsibility: field(form, 'responsibility'),
       },
       item.version,
@@ -49,11 +51,7 @@ export function ProposalResources({
       z.object({ id }),
       'PATCH',
       {
-        supportingDocumentIds: field(form, 'documents')
-          .split(',')
-          .map((value) => value.trim())
-          .filter(Boolean)
-          .map((value) => id.parse(value)),
+        supportingDocumentIds: form.getAll('documents').map((value) => id.parse(value)),
       },
       item.version,
     ),
@@ -76,13 +74,6 @@ export function ProposalResources({
                 busy={mutation.isPending}
                 error={mutation.error}
               >
-                <Select
-                  name="role"
-                  label="Rol en propuesta"
-                  options={roles}
-                  value={member.proposalRole}
-                  required
-                />
                 <Field
                   name="responsibility"
                   label="Responsabilidad"
@@ -109,8 +100,7 @@ export function ProposalResources({
           busy={mutation.isPending}
           error={mutation.error}
         >
-          <Field name="user" label="ID del usuario activo" required />
-          <Select name="role" label="Rol de la persona" options={roles} required />
+          <StudentSelect />
           <Field name="responsibility" label="Responsabilidad" maxLength={2000} />
         </Form>
       )}
@@ -138,10 +128,12 @@ export function ProposalResources({
             busy={documents.isPending}
             error={documents.error}
           >
-            <Field
+            <DocumentSelect
               name="documents"
-              label="IDs de documentos disponibles separados por coma"
-              value={item.supportingDocumentIds.join(', ')}
+              label="Documentos de respaldo"
+              proposalId={item.id}
+              value={item.supportingDocumentIds}
+              multiple
             />
           </Form>
         </>

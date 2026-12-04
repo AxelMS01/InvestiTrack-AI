@@ -2,7 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { EntitySelect, ProjectWorkSelect } from './entity-select';
+import {
+  EntitySelect,
+  ProjectWorkSelect,
+  StudentSelect,
+  ProjectMemberSelect,
+} from './entity-select';
 import { request } from '../../api/http-client';
 
 vi.mock('../../api/http-client', () => ({ request: vi.fn() }));
@@ -66,5 +71,70 @@ it('conserva el hito anterior si no aparece en la lista autorizada', async () =>
       'milestone',
     ),
   ).toBe('previous');
+  client.clear();
+});
+
+it('muestra estudiantes disponibles por nombre y envia su identificador', async () => {
+  vi.mocked(request)
+    .mockReset()
+    .mockResolvedValueOnce({
+      items: [
+        { id: 'one', displayName: 'Ana Perez' },
+        { id: 'two', displayName: 'Luis Lopez' },
+      ],
+      page: { hasMore: false, nextCursor: null },
+    });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <form aria-label="estudiante">
+        <StudentSelect exclude={['one']} />
+      </form>
+    </QueryClientProvider>,
+  );
+  const option = await screen.findByRole('option', { name: 'Luis Lopez' });
+  expect(screen.queryByRole('option', { name: 'Ana Perez' })).not.toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByLabelText('Estudiante'), option);
+  expect(
+    new FormData(screen.getByRole('form', { name: 'estudiante' }) as HTMLFormElement).get('user'),
+  ).toBe('two');
+  expect(request).toHaveBeenCalledWith(
+    '/users?role=STUDENT&status=ACTIVE&limit=100',
+    expect.anything(),
+    expect.anything(),
+  );
+  client.clear();
+});
+
+it('selecciona el miembro responsable conservando el valor de edicion', async () => {
+  vi.mocked(request)
+    .mockReset()
+    .mockResolvedValueOnce({
+      items: [
+        { userId: 'one', displayName: 'Ana Perez' },
+        { userId: 'two', displayName: 'Luis Lopez' },
+      ],
+      page: { hasMore: false, nextCursor: null },
+    });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <form aria-label="responsable">
+        <ProjectMemberSelect
+          projectId="p"
+          name="responsible"
+          label="Responsable"
+          value="two"
+          required
+        />
+      </form>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('option', { name: 'Luis Lopez' });
+  expect(
+    new FormData(screen.getByRole('form', { name: 'responsable' }) as HTMLFormElement).get(
+      'responsible',
+    ),
+  ).toBe('two');
   client.clear();
 });

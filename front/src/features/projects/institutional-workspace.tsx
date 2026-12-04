@@ -4,11 +4,17 @@ import { Link, useParams } from 'react-router-dom';
 import { z } from 'zod';
 import { ApiError, request } from '../../api/http-client';
 import { entityPath, id, numbered, page, params, write } from '../../api/institutional';
+import { readAll } from '../../api/institutional-workflow.api';
 import { useAuth } from '../auth/auth-context';
 import { userRoles } from '../../types/user';
 import { CursorNavigation, Field, Form, QueryStatus, Select } from '../shared/institutional-ui';
 import { field, useSave } from '../shared/institutional-forms';
-import { ProjectWorkSelect } from '../shared/entity-select';
+import {
+  DocumentSelect,
+  ProjectMemberSelect,
+  ProjectWorkSelect,
+  StudentSelect,
+} from '../shared/entity-select';
 
 const projectSchema = numbered.extend({
   title: z.string(),
@@ -23,6 +29,7 @@ const projectSchema = numbered.extend({
 });
 const memberSchema = z.object({
   userId: id,
+  displayName: z.string().optional(),
   projectRole: z.string(),
   status: z.string(),
   version: z.number(),
@@ -94,7 +101,6 @@ const workStates: Record<string, string[]> = {
   BLOCKED: ['IN_PROGRESS', 'CANCELLED'],
   DELAYED: ['IN_PROGRESS', 'COMPLETED', 'CANCELLED'],
 };
-const memberRoles = ['RESEARCHER', 'STUDENT', 'COLLABORATOR'];
 
 export function ProjectWorkspaceLinks({ project }: { project: string }) {
   return (
@@ -289,8 +295,83 @@ function Settings({ path, project, grants, coordinator, manage }: Context) {
   );
 }
 
+function StudentPermissions({
+  projectPath,
+  selected = [],
+}: {
+  projectPath: string;
+  selected?: string[];
+}) {
+  const query = useQuery({
+    queryKey: [...workKey(projectPath), 'student-permissions'],
+    queryFn: ({ signal }) =>
+      request(
+        `${projectPath}/student-permissions`,
+        z.object({ items: z.array(z.object({ code: z.string(), label: z.string() })) }),
+        { signal },
+      ),
+  });
+  return (
+    <fieldset>
+      <legend className="field-label">Permisos en el proyecto</legend>
+      <QueryStatus query={query} />
+      {!query.data && (
+        <select required defaultValue="" aria-label="Catalogo de permisos no disponible">
+          <option value="">No disponible</option>
+        </select>
+      )}
+      {query.data?.items.map((permission) => (
+        <label key={permission.code} className="flex gap-2">
+          <input
+            type="checkbox"
+            name="permissions"
+            value={permission.code}
+            defaultChecked={selected.includes(permission.code)}
+          />
+          {permission.label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function MemberName({ projectId, userId }: { projectId: string; userId: string }) {
+  const query = useQuery({
+    queryKey: [
+      'institutional',
+      'project-workspace',
+      `/projects/${projectId}`,
+      'selector',
+      'members',
+    ],
+    queryFn: ({ signal }) =>
+      readAll(
+        `/projects/${encodeURIComponent(projectId)}/members?limit=100`,
+        z.object({ userId: id, displayName: z.string() }),
+        signal,
+      ),
+  });
+  return (
+    <p>
+      Responsable:{' '}
+      {query.data?.find((person) => person.userId === userId)?.displayName ??
+        'Nombre no disponible'}
+    </p>
+  );
+}
+
 function Members({ path, project, manage }: Context) {
   const { query, pagination } = useCollection(path, `${path}/members`, memberSchema);
+  const allMembers = useQuery({
+    queryKey: ['institutional', 'project-workspace', path, 'selector', 'members'],
+    enabled: manage,
+    queryFn: ({ signal }) =>
+      readAll(
+        `${path}/members?limit=100`,
+        z.object({ userId: id, displayName: z.string() }),
+        signal,
+      ),
+  });
   const add = useSave(workKey(path), (form: FormData) =>
     write(
       `${path}/members`,
@@ -298,11 +379,8 @@ function Members({ path, project, manage }: Context) {
       'POST',
       {
         userId: id.parse(field(form, 'user')),
-        projectRole: field(form, 'role'),
-        permissions: field(form, 'permissions')
-          .split(',')
-          .map((v) => v.trim())
-          .filter(Boolean),
+        projectRole: 'STUDENT',
+        permissions: form.getAll('permissions').map(String),
       },
       project.version,
     ),
@@ -322,15 +400,21 @@ function Members({ path, project, manage }: Context) {
       {pagination}
       {manage && (
         <Form
-          label="Agregar colaborador"
+          label="Agregar estudiante"
           submit={add.mutate}
           busy={add.isPending}
           success={add.isSuccess}
           error={add.error}
         >
-          <Field name="user" label="ID de usuario activo" required />
-          <Select name="role" label="Rol del colaborador" options={memberRoles} required />
-          <Field name="permissions" label="Permisos adicionales separados por coma" />
+          <QueryStatus query={allMembers} />
+          {allMembers.data ? (
+            <StudentSelect exclude={allMembers.data.map((member) => member.userId)} />
+          ) : (
+            <select required defaultValue="" aria-label="Estudiantes no disponibles">
+              <option value="">No disponible</option>
+            </select>
+          )}
+          <StudentPermissions projectPath={path} />
         </Form>
       )}
     </div>
@@ -345,11 +429,8 @@ function MemberRow({ member, path, edit }: { member: Member; path: string; edit:
       memberSchema,
       'PATCH',
       {
-        projectRole: field(form, 'role'),
-        permissions: field(form, 'permissions')
-          .split(',')
-          .map((v) => v.trim())
-          .filter(Boolean),
+        projectRole: member.projectRole,
+        permissions: form.getAll('permissions').map(String),
       },
       member.version,
     ),
@@ -360,30 +441,21 @@ function MemberRow({ member, path, edit }: { member: Member; path: string; edit:
   return (
     <article className="rounded-lg border border-line p-4 space-y-3">
       <p className="break-all">
-        {member.userId} · {member.projectRole} · {member.status}
+        {member.displayName ?? 'Nombre no disponible'} · {member.projectRole} · {member.status}
       </p>
       {edit && (
         <details>
           <summary>Editar colaborador</summary>
-          <Form
-            label="Guardar colaborador"
-            submit={change.mutate}
-            busy={change.isPending}
-            error={change.error}
-          >
-            <Select
-              name="role"
-              label="Rol del colaborador"
-              value={member.projectRole}
-              options={memberRoles}
-              required
-            />
-            <Field
-              name="permissions"
-              label="Permisos adicionales separados por coma"
-              value={member.permissions?.join(', ')}
-            />
-          </Form>
+          {member.projectRole === 'STUDENT' && (
+            <Form
+              label="Guardar permisos"
+              submit={change.mutate}
+              busy={change.isPending}
+              error={change.error}
+            >
+              <StudentPermissions projectPath={path} selected={member.permissions} />
+            </Form>
+          )}
           <button
             className="btn-secondary mt-3"
             disabled={remove.isPending}
@@ -559,9 +631,10 @@ function WorkFields({
           />
           {assign && (
             <>
-              <Field
+              <ProjectMemberSelect
+                projectId={projectId}
                 name="responsible"
-                label="ID del miembro responsable"
+                label="Miembro responsable"
                 value={item?.responsibleUserId}
                 required
               />
@@ -624,7 +697,9 @@ function WorkRow({
       <p>
         {item.status} · {item.deadline}
       </p>
-      {item.responsibleUserId && <p>Responsable: {item.responsibleUserId}</p>}
+      {item.responsibleUserId && (
+        <MemberName projectId={project.id} userId={item.responsibleUserId} />
+      )}
       {editable && (
         <details>
           <summary>Editar o cambiar estado</summary>
@@ -742,7 +817,12 @@ function EvidenceLinks({
             busy={add.isPending}
             error={add.error}
           >
-            <Field name="document" label="ID del documento disponible" required />
+            <DocumentSelect
+              name="document"
+              label="Documento disponible"
+              projectId={projectId}
+              required
+            />
             <Field name="version" label="Versión" value={1} type="number" min={1} required />
             <Field name="description" label="Descripción" maxLength={2000} />
           </Form>
@@ -818,9 +898,10 @@ function FinalReport({ path, project, grants, coordinator }: Context) {
           busy={save.isPending}
           error={save.error}
         >
-          <Field
+          <DocumentSelect
             name="document"
-            label="ID de documento disponible"
+            label="Documento disponible"
+            projectId={project.id}
             value={report?.documentId}
             required
           />
@@ -898,7 +979,7 @@ function Publications({ path, project, grants }: Context) {
               error={add.error}
               success={add.isSuccess}
             >
-              <PublicationFields options={options} />
+              <PublicationFields options={options} projectId={project.id} />
             </Form>
           )}
         </>
@@ -926,9 +1007,11 @@ function publicationInput(form: FormData) {
 function PublicationFields({
   item,
   options,
+  projectId,
 }: {
   item?: z.infer<typeof publication>;
   options: string[];
+  projectId?: string;
 }) {
   return (
     <>
@@ -950,7 +1033,12 @@ function PublicationFields({
       <Field name="date" label="Fecha de publicación" value={item?.publicationDate} type="date" />
       <Field name="url" label="URL de publicación" value={item?.url} type="url" />
       <Field name="venue" label="Revista o evento" value={item?.journalOrVenue} />
-      <Field name="document" label="ID de documento de respaldo" value={item?.documentId} />
+      <DocumentSelect
+        name="document"
+        label="Documento de respaldo"
+        projectId={projectId}
+        value={item?.documentId}
+      />
     </>
   );
 }
@@ -988,7 +1076,7 @@ function PublicationRow({
             busy={save.isPending}
             error={save.error}
           >
-            <PublicationFields item={item} options={options} />
+            <PublicationFields item={item} options={options} projectId={path.split('/')[2]} />
           </Form>
           <button
             className="btn-secondary"

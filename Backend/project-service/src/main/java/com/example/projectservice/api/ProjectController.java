@@ -82,6 +82,8 @@ public class ProjectController {
     public ResponseEntity<Map<String,Object>> patchPublication(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID project,@PathVariable UUID publication,@Valid @RequestBody PublicationPatch input,@RequestHeader(value="If-Match",required=false) String match){return response(service.patchPublication(remote.caller(jwt),project,publication,input,match));}
     @DeleteMapping("/projects/{project}/publications/{publication}")
     public ResponseEntity<Void> removePublication(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID project,@PathVariable UUID publication,@RequestHeader(value="If-Match",required=false) String match){service.deletePublication(remote.caller(jwt),project,publication,match);return ResponseEntity.noContent().build();}
+    @GetMapping("/projects/{project}/student-permissions")
+    public Map<String,Object> studentPermissions(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID project){service.get(remote.caller(jwt),project);return Map.of("items",service.studentPermissions());}
     @GetMapping("/reference/publication-types")
     public Map<String,Object> publicationTypes(@AuthenticationPrincipal Jwt jwt){remote.caller(jwt);return Map.of("items",Arrays.stream(PublicationType.values()).map(type->Map.of("code",type.name())).toList());}
 

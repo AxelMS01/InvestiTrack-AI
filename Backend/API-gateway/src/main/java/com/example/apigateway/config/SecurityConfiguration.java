@@ -75,7 +75,7 @@ public class SecurityConfiguration {
                         .pathMatchers("/actuator/health/liveness").permitAll()
                         .pathMatchers("/actuator/**").hasAuthority("SCOPE_monitoring")
                         .pathMatchers("/api/v1/roles", "/api/v1/roles/**", "/api/v1/users/*/roles", "/api/v1/users/*/roles/**").hasRole("ADMIN")
-                        .pathMatchers(HttpMethod.GET, "/api/v1/users").hasAnyRole("ADMIN", "COORDINATOR")
+                        .pathMatchers(HttpMethod.GET, "/api/v1/users").hasAnyRole("ADMIN", "COORDINATOR", "RESEARCHER")
                         .pathMatchers(HttpMethod.GET, "/api/v1/users/*").authenticated()
                         .pathMatchers("/api/v1/users", "/api/v1/users/**").hasRole("ADMIN")
                         .pathMatchers("/api/v1/me/evaluation-assignments").hasRole("EVALUATOR")

@@ -90,7 +90,7 @@ test('Keycloak, propuesta, evaluación, aprobación y proyecto generado', async 
   await expect(page.getByText('En evaluación', { exact: true })).toBeVisible();
   await logout(page);
 
-  const evaluator = await login(page, 'evaluador', 'LOCAL_EVALUATOR_PASSWORD');
+  await login(page, 'evaluador', 'LOCAL_EVALUATOR_PASSWORD');
   await page.getByRole('main').getByRole('link', { name: 'Evaluaciones' }).click();
   await page.getByRole('link', { name: title }).click();
   const scores = page.getByRole('spinbutton');
@@ -129,7 +129,7 @@ test('Keycloak, propuesta, evaluación, aprobación y proyecto generado', async 
   const projectPath = new URL(page.url()).pathname;
   console.log(`Navegador: ${proposalPath} → ${projectPath}`);
   if (process.env.INVESTITRACK_FULL_E2E === '1') {
-    await exerciseProject(page, projectPath, plannedEndDate, evaluator.id);
+    await exerciseProject(page, projectPath, plannedEndDate);
   }
   await logout(page);
 
@@ -138,12 +138,7 @@ test('Keycloak, propuesta, evaluación, aprobación y proyecto generado', async 
   await expect(page.getByText(/No tienes permiso|No se encontró el recurso/)).toBeVisible();
 });
 
-async function exerciseProject(
-  page: Page,
-  projectPath: string,
-  plannedEndDate: string,
-  collaboratorId: string,
-) {
+async function exerciseProject(page: Page, projectPath: string, plannedEndDate: string) {
   const projectId = projectPath.split('/').at(-1)!;
   const nav = page.getByRole('navigation', { name: 'Operaciones del proyecto' });
   await nav.getByRole('link', { name: 'Configuración' }).click();
@@ -165,16 +160,16 @@ async function exerciseProject(
   await nav.getByRole('link', { name: 'Colaboradores' }).click();
   await expect(page.getByText(/PRINCIPAL_RESEARCHER/)).toBeVisible();
   const responsible = (await page.getByText(/PRINCIPAL_RESEARCHER/).innerText()).split(' · ')[0]!;
-  await page.getByLabel('ID de usuario activo').fill(collaboratorId);
-  await page
-    .getByRole('combobox', { name: 'Rol del colaborador', exact: true })
-    .selectOption('COLLABORATOR');
-  await page.getByRole('button', { name: 'Agregar colaborador' }).click();
-  const collaborator = page.locator('article').filter({ hasText: collaboratorId });
-  await expect(collaborator.getByText(`${collaboratorId} · COLLABORATOR · ACTIVE`)).toBeVisible({
-    timeout: 30_000,
-  });
+  const student = page.getByRole('combobox', { name: 'Estudiante' });
+  await expect(student.locator('option').nth(1)).toBeAttached();
+  const studentName = (await student.locator('option').nth(1).textContent())!.trim();
+  await student.selectOption({ label: studentName });
+  await page.getByRole('checkbox', { name: 'Gestionar actividades' }).check();
+  await page.getByRole('button', { name: 'Agregar estudiante' }).click();
+  const collaborator = page.locator('article').filter({ hasText: studentName });
+  await expect(collaborator).toContainText('STUDENT', { timeout: 30_000 });
   await collaborator.getByText('Editar colaborador').click();
+  await expect(collaborator.getByRole('checkbox', { name: 'Gestionar actividades' })).toBeChecked();
   await collaborator.getByRole('button', { name: 'Retirar colaborador' }).click();
   await expect(collaborator).toHaveCount(0, { timeout: 30_000 });
   const encoded = Buffer.from(
@@ -201,7 +196,7 @@ async function exerciseProject(
   await page.getByLabel('Nombre', { exact: true }).fill('Actividad institucional de prueba');
   await page.getByLabel('Fecha de inicio').fill(new Date().toISOString().slice(0, 10));
   await page.getByLabel('Fecha límite').fill(plannedEndDate);
-  await page.getByLabel('ID del miembro responsable').fill(responsible);
+  await page.getByLabel('Miembro responsable').selectOption({ label: responsible });
   await page.getByRole('button', { name: 'Crear actividad' }).click();
   const activity = page
     .locator('article')
@@ -230,7 +225,7 @@ async function exerciseProject(
     await page.getByRole('link', { name: 'Proyecto asociado' }).click();
     await nav.getByRole('link', { name: 'Actividades' }).click();
     await activity.getByText('Evidencias', { exact: true }).click();
-    await activity.getByLabel('ID del documento disponible').fill(docId);
+    await activity.getByLabel('Documento disponible').selectOption(docId);
     await activity
       .getByRole('textbox', { name: 'Descripción', exact: true })
       .fill('Evidencia institucional de prueba');
@@ -281,7 +276,7 @@ async function exerciseProject(
     console.log(`Informe descargado: ${docId}`);
     await page.getByRole('link', { name: 'Proyecto asociado' }).click();
     await nav.getByRole('link', { name: 'Informe final' }).click();
-    await page.getByLabel('ID de documento disponible').fill(docId);
+    await page.getByLabel('Documento disponible').selectOption(docId);
     await page.getByRole('button', { name: 'Asociar informe final' }).click();
     await page.getByRole('button', { name: 'Enviar informe final' }).click();
     await expect(page.getByText(/SUBMITTED/)).toBeVisible();

@@ -56,6 +56,7 @@ class ProjectServiceApplicationTests {
         owner=UUID.randomUUID();coordinator=UUID.randomUUID();outsider=UUID.randomUUID();student=UUID.randomUUID();profiles=new HashMap<>();snapshots=new HashMap<>();
         profiles.put(owner,Set.of("RESEARCHER"));profiles.put(coordinator,Set.of("COORDINATOR"));profiles.put(outsider,Set.of("RESEARCHER"));profiles.put(student,Set.of("STUDENT"));
         when(remote.caller(any())).thenAnswer(invocation->{Jwt jwt=invocation.getArgument(0);UUID id=UUID.fromString(jwt.getSubject().substring("institutional|".length()));return new Caller(id,profiles.getOrDefault(id,Set.of()),jwt.getTokenValue());});
+        when(remote.userStatus(any())).thenAnswer(invocation->{UUID user=invocation.getArgument(0);return map("userId",user.toString(),"active",true,"roles",new ArrayList<>(profiles.getOrDefault(user,Set.of())),"displayName","Test "+user);});
         when(remote.approved(any(),any())).thenAnswer(invocation->{var snapshot=snapshots.get((UUID)invocation.getArgument(0));if(snapshot==null)throw ApiException.unavailable();return snapshot;});
         when(remote.validateDocument(any(),any(),anyInt(),anyString(),any())).thenAnswer(invocation->map("valid",true,"documentVersion",invocation.getArgument(2),"sha256","a".repeat(64)));
     }
@@ -238,12 +239,20 @@ class ProjectServiceApplicationTests {
     }
     @Test void idempotentRepliesDoNotBypassCurrentMembershipPermissions()throws Exception {
         String path=projectPath(create());
-        mvc.perform(post(path+"/members").with(as(owner)).header("If-Match",etag(path,owner)).contentType("application/json").content(body(map("userId",outsider,"projectRole","RESEARCHER","permissions",List.of())))).andExpect(status().isCreated());
-        var input=map("name","Cached work","responsibleUserId",owner,"startDate","2026-11-01","deadline","2027-01-01");String match=etag(path,outsider);
-        mvc.perform(post(path+"/activities").with(as(outsider)).header("Idempotency-Key","cached-work").header("If-Match",match).contentType("application/json").content(body(input))).andExpect(status().isCreated());
-        mvc.perform(patch(path+"/members/"+outsider).with(as(owner)).header("If-Match","\"1\"").contentType("application/json").content(body(map("projectRole","STUDENT","permissions",List.of())))).andExpect(status().isOk());
-        mvc.perform(post(path+"/activities").with(as(outsider)).header("Idempotency-Key","cached-work").header("If-Match",match).contentType("application/json").content(body(input))).andExpect(status().isForbidden());
+        mvc.perform(post(path+"/members").with(as(owner)).header("If-Match",etag(path,owner)).contentType("application/json").content(body(map("userId",student,"projectRole","STUDENT","permissions",List.of("ACTIVITY_WRITE"))))).andExpect(status().isCreated());
+        var input=map("name","Cached work","responsibleUserId",owner,"startDate","2026-11-01","deadline","2027-01-01");String match=etag(path,student);
+        mvc.perform(post(path+"/activities").with(as(student)).header("Idempotency-Key","cached-work").header("If-Match",match).contentType("application/json").content(body(input))).andExpect(status().isCreated());
+        mvc.perform(patch(path+"/members/"+student).with(as(owner)).header("If-Match","\"1\"").contentType("application/json").content(body(map("projectRole","RESEARCHER","permissions",List.of())))).andExpect(status().isUnprocessableEntity());
+        mvc.perform(patch(path+"/members/"+student).with(as(owner)).header("If-Match","\"1\"").contentType("application/json").content(body(map("projectRole","STUDENT","permissions",List.of())))).andExpect(status().isOk());
+        mvc.perform(post(path+"/activities").with(as(student)).header("Idempotency-Key","cached-work").header("If-Match",match).contentType("application/json").content(body(input))).andExpect(status().isForbidden());
         assertThat(count("activity")).isEqualTo(1);
+    }
+    @Test void studentGrantsComeFromCatalogAndCannotChangeRole()throws Exception {
+        String path=projectPath(create());
+        mvc.perform(get(path+"/student-permissions").with(as(owner))).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].code").exists());
+        mvc.perform(get(path+"/student-permissions").with(as(outsider))).andExpect(status().isNotFound());
+        mvc.perform(post(path+"/members").with(as(owner)).header("If-Match",etag(path,owner)).contentType("application/json").content(body(map("userId",student,"projectRole","RESEARCHER","permissions",List.of())))).andExpect(status().isUnprocessableEntity());
+        mvc.perform(post(path+"/members").with(as(owner)).header("If-Match",etag(path,owner)).contentType("application/json").content(body(map("userId",student,"projectRole","STUDENT","permissions",List.of("PROJECT_CLOSE"))))).andExpect(status().isUnprocessableEntity());
     }
     @Test void concurrentUpdatesWithTheSameVersionHaveOneWinner()throws Exception {
         var project=create();UUID id=UUID.fromString(project.get("id").toString());var caller=new Caller(owner,Set.of("RESEARCHER"),"token");
