@@ -669,7 +669,7 @@ function AssignmentRow({
   return (
     <details className="rounded border border-line p-3">
       <summary>
-        {name ?? assignment.evaluatorId} · {assignment.status}
+        {name ?? 'Usuario no disponible'} · {assignment.status}
       </summary>
       {['ASSIGNED', 'ACCEPTED'].includes(assignment.status) && (
         <Form label="Guardar asignación" submit={save} busy={busy}>

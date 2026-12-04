@@ -116,8 +116,8 @@ public class ProjectService {
         for(var s:statuses)ProjectStatus.valueOf(s);
         String binding=caller.id()+":"+new TreeSet<>(caller.roles())+":"+new TreeMap<>(filters)+":"+new TreeSet<>(statuses);
         range(filters);UUID after=CursorPages.after(cursor,binding,limit);
-        var args=map("actor",caller.id(),"admin",caller.role("ADMIN"),"coordinator",caller.role("COORDINATOR"),"after",after,"limit",limit+1);
-        var sql=new StringBuilder("select p.* from project p where (:admin or (:coordinator and p.coordinator_user_id=:actor) or exists(select 1 from project_member m where m.project_id=p.id and m.user_id=:actor and m.status='ACTIVE'))");
+        var args=map("actor",caller.id(),"admin",caller.role("ADMIN"),"coordinator",caller.role("COORDINATOR"),"evaluator",caller.role("EVALUATOR"),"after",after,"limit",limit+1);
+        var sql=new StringBuilder("select p.* from project p where (:admin or (:coordinator and p.coordinator_user_id=:actor) or exists(select 1 from project_member m where m.project_id=p.id and m.user_id=:actor and m.status='ACTIVE' and (m.project_role<>'EVALUATOR' or :evaluator)))");
         if(!statuses.isEmpty()){sql.append(" and p.status in (:statuses)");args.put("statuses",statuses);}
         if(filters.containsKey("q")){sql.append(" and lower(p.title) like :q escape '\\'");args.put("q","%"+escape(filters.get("q").toLowerCase(Locale.ROOT))+"%");}
         if(filters.containsKey("researchArea")){sql.append(" and p.research_area_code=:area");args.put("area",filters.get("researchArea"));}
@@ -186,6 +186,10 @@ public class ProjectService {
         var project=project(caller,id,true);manage(project,caller);ProjectRules.etag(match,version(project));validateGrants(input.projectRole(),input.permissions());
         require(input.projectRole()!=MemberRole.PRINCIPAL_RESEARCHER,422,"PRINCIPAL_IMMUTABLE","The approved principal researcher cannot be replaced through membership edits.");var account=remote.userStatus(input.userId());
         require(Boolean.TRUE.equals(account.get("active")),422,"INVALID_MEMBER","The selected user must be active.");
+        if(input.projectRole()==MemberRole.EVALUATOR) {
+            require(caller.role("ADMIN")||(caller.role("COORDINATOR")&&Objects.equals(project.get("coordinatorUserId"),caller.id())),403,"FORBIDDEN","Only the assigned coordinator or an administrator can assign evaluators.");
+            require(account.get("roles") instanceof List<?> evaluatorRoles && evaluatorRoles.contains("EVALUATOR"),422,"INVALID_MEMBER_ROLE","An active evaluator account is required.");
+        }
         require(account.get("roles") instanceof List<?> roles && (input.projectRole()==MemberRole.STUDENT ? roles.contains("STUDENT") : !roles.contains("STUDENT")),
             422,"INVALID_MEMBER_ROLE","Student accounts must retain their student project role.");
         var old=store.one("select * from project_member where project_id=:id and user_id=:user",map("id",id,"user",input.userId()));
@@ -196,6 +200,7 @@ public class ProjectService {
     }
     public Map<String,Object> patchMember(Caller caller,UUID id,UUID user,PatchMember input,String match) {
         var project=project(caller,id,true);manage(project,caller);var member=memberView(id,user);ProjectRules.etag(match,version(member));
+        if("EVALUATOR".equals(member.get("projectRole"))) require(caller.role("ADMIN")||(caller.role("COORDINATOR")&&Objects.equals(project.get("coordinatorUserId"),caller.id())),403,"FORBIDDEN","Only the assigned coordinator or an administrator can manage evaluators.");
         require(Objects.equals(member.get("projectRole"),input.projectRole().name()),422,"PROJECT_ROLE_IMMUTABLE","Project membership role cannot be changed.");
         validateGrants(input.projectRole(),input.permissions());
         require(!Objects.equals(project.get("principalResearcherId"),user)&&input.projectRole()!=MemberRole.PRINCIPAL_RESEARCHER,409,"PRINCIPAL_IMMUTABLE","The approved principal membership is protected.");
@@ -204,6 +209,7 @@ public class ProjectService {
     }
     public void removeMember(Caller caller,UUID id,UUID user,String match) {
         var project=project(caller,id,true);manage(project,caller);var member=memberView(id,user);ProjectRules.etag(match,version(member));
+        if("EVALUATOR".equals(member.get("projectRole"))) require(caller.role("ADMIN")||(caller.role("COORDINATOR")&&Objects.equals(project.get("coordinatorUserId"),caller.id())),403,"FORBIDDEN","Only the assigned coordinator or an administrator can manage evaluators.");
         require(!Objects.equals(project.get("principalResearcherId"),user),409,"PRINCIPAL_IMMUTABLE","The principal researcher cannot be removed.");
         require(store.query("select id from activity where project_id=:id and responsible_user_id=:user and status not in ('COMPLETED','CANCELLED')",map("id",id,"user",user)).isEmpty(),409,"MEMBER_HAS_ASSIGNMENTS","Reassign open activities before removing the member.");
         store.execute("update project_member set status='REMOVED',removed_at=now(),removed_by=:actor,version=version+1 where project_id=:id and user_id=:user",map("id",id,"user",user,"actor",caller.id()));
@@ -215,6 +221,7 @@ public class ProjectService {
     }
     private void validateGrants(MemberRole role,List<String> permissions) {
         var grants=permissions==null?List.<String>of():permissions;
+        if(role==MemberRole.EVALUATOR) require(grants.isEmpty(),422,"INVALID_PERMISSIONS","Evaluator assignments are read-only.");
         var allowed=role==MemberRole.STUDENT ? new HashSet<>(studentPermissions().stream().map(row->text(row,"code")).toList()) : PERMISSIONS;
         require(new HashSet<>(grants).size()==grants.size()&&allowed.containsAll(grants),422,"INVALID_PERMISSIONS","Permissions must be distinct supported project grants.");
     }
@@ -390,7 +397,7 @@ public class ProjectService {
     private Map<String,Object> project(Caller caller,UUID id,boolean lock) {var project=store.row("project",id,lock);access(project,caller);return project;}
     private void access(Map<String,Object> project,Caller caller) {
         boolean privileged=caller.role("ADMIN")||(caller.role("COORDINATOR")&&Objects.equals(project.get("coordinatorUserId"),caller.id()));
-        boolean member=active((UUID)project.get("id"),caller.id()).isPresent();
+        boolean member=active((UUID)project.get("id"),caller.id()).filter(m->!"EVALUATOR".equals(m.get("projectRole"))||caller.role("EVALUATOR")).isPresent();
         if(Set.of("CONFIDENTIAL","RESTRICTED").contains(text(project,"classification")))privileged=privileged&&member;
         require(privileged||member,404,"RESOURCE_NOT_FOUND","The project is absent or not visible.");
     }

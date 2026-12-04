@@ -130,7 +130,6 @@ const workspaces: Record<Role, Item[]> = {
       ClipboardCheck,
       'evaluation:read',
     ),
-    item('/propuestas', 'Propuestas asignadas', FileText, 'proposal:read'),
     item(
       '/evaluaciones?estado=in_progress',
       'Evaluaciones en borrador',
