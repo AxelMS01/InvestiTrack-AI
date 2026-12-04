@@ -8,6 +8,7 @@ import { useAuth } from '../auth/auth-context';
 import { userRoles } from '../../types/user';
 import { CursorNavigation, Field, Form, QueryStatus, Select } from '../shared/institutional-ui';
 import { field, useSave } from '../shared/institutional-forms';
+import { ProjectWorkSelect } from '../shared/entity-select';
 
 const projectSchema = numbered.extend({
   title: z.string(),
@@ -506,7 +507,7 @@ function WorkList(props: Context & { type: 'activities' | 'milestones' }) {
           success={add.isSuccess}
           error={add.error}
         >
-          <WorkFields activity={activity} assign />
+          <WorkFields activity={activity} assign projectId={project.id} />
         </Form>
       )}
     </div>
@@ -536,10 +537,12 @@ function WorkFields({
   item,
   activity,
   assign,
+  projectId,
 }: {
   item?: Work;
   activity: boolean;
   assign: boolean;
+  projectId: string;
 }) {
   return (
     <>
@@ -562,7 +565,13 @@ function WorkFields({
                 value={item?.responsibleUserId}
                 required
               />
-              <Field name="milestone" label="ID del hito (opcional)" value={item?.milestoneId} />
+              <ProjectWorkSelect
+                projectId={projectId}
+                collection="milestones"
+                name="milestone"
+                label="Hito (opcional)"
+                value={item?.milestoneId}
+              />
             </>
           )}
         </>
@@ -625,7 +634,7 @@ function WorkRow({
             busy={patch.isPending}
             error={patch.error}
           >
-            <WorkFields activity={activity} item={item} assign={edit} />
+            <WorkFields activity={activity} item={item} assign={edit} projectId={project.id} />
           </Form>
           {next.length > 0 && (
             <Form

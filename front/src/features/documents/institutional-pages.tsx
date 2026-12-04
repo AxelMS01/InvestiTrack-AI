@@ -8,6 +8,7 @@ import { useAuth } from '../auth/auth-context';
 import { can } from '../auth/model';
 import { CursorNavigation, Field, Form, QueryStatus, Select } from '../shared/institutional-ui';
 import { field, useSave } from '../shared/institutional-forms';
+import { EntitySelect, ProjectWorkSelect } from '../shared/entity-select';
 
 const context = z.object({
   projectId: id.optional(),
@@ -110,8 +111,22 @@ export function InstitutionalDocumentsPage({ evidenceOnly = false }: { evidenceO
         }}
       >
         <Field name="q" label="Nombre del documento" type="search" />
-        <Field name="project" label="ID de proyecto" value={filters.projectId} />
-        <Field name="proposal" label="ID de propuesta" value={filters.proposalId} />
+        {user && can(user, 'project:read') && (
+          <EntitySelect
+            collection="projects"
+            name="project"
+            label="Proyecto"
+            value={filters.projectId}
+          />
+        )}
+        {user && can(user, 'proposal:read') && (
+          <EntitySelect
+            collection="proposals"
+            name="proposal"
+            label="Propuesta"
+            value={filters.proposalId}
+          />
+        )}
       </Form>
       <QueryStatus query={query} />
       {query.data?.items.length === 0 && <p>Sin documentos para estos filtros.</p>}
@@ -149,6 +164,37 @@ export function InstitutionalDocumentUploadPage() {
 
 function UploadForm({ item, initial = {} }: { item?: Document; initial?: Record<string, string> }) {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const selectedContext = context.safeParse(initial);
+  const fixedContext = selectedContext.success ? selectedContext.data : undefined;
+  const fixedOwner = fixedContext?.projectId || fixedContext?.proposalId;
+  const ownerQuery = useQuery({
+    queryKey: [...key, 'upload-owner', fixedContext?.projectId, fixedContext?.proposalId],
+    enabled: Boolean(!item && fixedOwner),
+    queryFn: ({ signal }) =>
+      request(
+        fixedContext?.projectId
+          ? `/projects/${fixedContext.projectId}`
+          : `/proposals/${fixedContext?.proposalId}`,
+        z.object({ title: z.string() }),
+        { signal },
+      ),
+  });
+  const childId = fixedContext?.activityId || fixedContext?.milestoneId;
+  const childQuery = useQuery({
+    queryKey: [...key, 'upload-work', fixedContext?.projectId, childId],
+    enabled: Boolean(!item && fixedContext?.projectId && childId),
+    queryFn: ({ signal }) =>
+      request(
+        `/projects/${fixedContext?.projectId}/${fixedContext?.activityId ? 'activities' : 'milestones'}/${childId}`,
+        z.object({ name: z.string() }),
+        { signal },
+      ),
+  });
+  const contextReady =
+    selectedContext.success &&
+    (!fixedOwner || Boolean(ownerQuery.data)) &&
+    (!childId || Boolean(fixedContext?.projectId && childQuery.data));
   const catalog = useQuery({
     queryKey: [...key, 'types'],
     queryFn: ({ signal }) => request('/reference/document-types', types, { signal }),
@@ -221,16 +267,48 @@ function UploadForm({ item, initial = {} }: { item?: Document; initial?: Record<
         <Form
           label={item ? 'Cargar nueva versión' : 'Cargar archivo'}
           submit={upload.mutate}
-          busy={upload.isPending}
+          busy={upload.isPending || (!item && !contextReady)}
           error={upload.error}
           success={upload.isSuccess}
         >
           {!item && (
             <>
-              <Field name="projectId" label="ID del proyecto" value={initial.projectId} />
-              <Field name="proposalId" label="ID de la propuesta" value={initial.proposalId} />
-              <Field name="activityId" label="ID de actividad" value={initial.activityId} />
-              <Field name="milestoneId" label="ID de hito" value={initial.milestoneId} />
+              {!selectedContext.success && (
+                <p role="alert">El contexto del documento no es v?lido.</p>
+              )}
+              {fixedOwner ? (
+                <>
+                  <QueryStatus query={ownerQuery} />
+                  {ownerQuery.data && (
+                    <p>
+                      {fixedContext?.projectId ? 'Proyecto' : 'Propuesta'}: {ownerQuery.data.title}
+                    </p>
+                  )}
+                  <input type="hidden" name="projectId" value={fixedContext?.projectId ?? ''} />
+                  <input type="hidden" name="proposalId" value={fixedContext?.proposalId ?? ''} />
+                </>
+              ) : (
+                <>
+                  {user && can(user, 'project:read') && (
+                    <EntitySelect collection="projects" name="projectId" label="Proyecto" />
+                  )}
+                  {user && can(user, 'proposal:read') && (
+                    <EntitySelect collection="proposals" name="proposalId" label="Propuesta" />
+                  )}
+                </>
+              )}
+              {childId && (
+                <>
+                  <QueryStatus query={childQuery} />
+                  {childQuery.data && (
+                    <p>
+                      {fixedContext?.activityId ? 'Actividad' : 'Hito'}: {childQuery.data.name}
+                    </p>
+                  )}
+                </>
+              )}
+              <input type="hidden" name="activityId" value={fixedContext?.activityId ?? ''} />
+              <input type="hidden" name="milestoneId" value={fixedContext?.milestoneId ?? ''} />
               <Select
                 name="type"
                 label="Tipo de documento"
@@ -533,8 +611,18 @@ function DocumentAssociations({
       {remove.error && <p role="alert">{remove.error.message}</p>}
       {edit && item.context.projectId && (
         <Form label="Agregar asociación" submit={add.mutate} busy={add.isPending} error={add.error}>
-          <Field name="activity" label="ID de actividad" />
-          <Field name="milestone" label="ID de hito" />
+          <ProjectWorkSelect
+            projectId={item.context.projectId}
+            collection="activities"
+            name="activity"
+            label="Actividad"
+          />
+          <ProjectWorkSelect
+            projectId={item.context.projectId}
+            collection="milestones"
+            name="milestone"
+            label="Hito"
+          />
         </Form>
       )}
     </section>
