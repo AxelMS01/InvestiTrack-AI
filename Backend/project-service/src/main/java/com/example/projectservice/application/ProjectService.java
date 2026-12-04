@@ -178,12 +178,16 @@ public class ProjectService {
     public Page<Map<String,Object>> members(Caller caller,UUID id,int limit,String cursor) {
         project(caller,id,false);String binding=caller.id()+":members:"+id;var after=CursorPages.after(cursor,binding,limit);
         var rows=store.query("select *,user_id as id from project_member where project_id=:id and user_id>:after and status='ACTIVE' order by user_id limit :limit",map("id",id,"after",after,"limit",limit+1));
-        rows.forEach(row->row.put("permissions",permissions(id,(UUID)row.get("userId"))));return CursorPages.page(rows,binding,limit);
+        rows.forEach(row->{ var user=(UUID)row.get("userId"); row.put("permissions",permissions(id,user));
+            row.put("displayName",remote.userStatus(user).get("displayName")); });return CursorPages.page(rows,binding,limit);
     }
     public Map<String,Object> member(Caller caller,UUID projectId,UUID user) {project(caller,projectId,false);return memberView(projectId,user);}
     public Map<String,Object> addMember(Caller caller,UUID id,Member input,String match) {
         var project=project(caller,id,true);manage(project,caller);ProjectRules.etag(match,version(project));validateGrants(input.projectRole(),input.permissions());
-        require(input.projectRole()!=MemberRole.PRINCIPAL_RESEARCHER,422,"PRINCIPAL_IMMUTABLE","The approved principal researcher cannot be replaced through membership edits.");remote.activeUser(input.userId());
+        require(input.projectRole()!=MemberRole.PRINCIPAL_RESEARCHER,422,"PRINCIPAL_IMMUTABLE","The approved principal researcher cannot be replaced through membership edits.");var account=remote.userStatus(input.userId());
+        require(Boolean.TRUE.equals(account.get("active")),422,"INVALID_MEMBER","The selected user must be active.");
+        require(account.get("roles") instanceof List<?> roles && (input.projectRole()==MemberRole.STUDENT ? roles.contains("STUDENT") : !roles.contains("STUDENT")),
+            422,"INVALID_MEMBER_ROLE","Student accounts must retain their student project role.");
         var old=store.one("select * from project_member where project_id=:id and user_id=:user",map("id",id,"user",input.userId()));
         require(old.isEmpty()||!"ACTIVE".equals(old.get().get("status")),409,"MEMBER_EXISTS","The user is already a project member.");
         if(old.isEmpty())store.insert("project_member",map("projectId",id,"userId",input.userId(),"projectRole",input.projectRole(),"status","ACTIVE","joinedAt",Instant.now(),"addedBy",caller.id(),"version",1));
@@ -192,6 +196,7 @@ public class ProjectService {
     }
     public Map<String,Object> patchMember(Caller caller,UUID id,UUID user,PatchMember input,String match) {
         var project=project(caller,id,true);manage(project,caller);var member=memberView(id,user);ProjectRules.etag(match,version(member));
+        require(Objects.equals(member.get("projectRole"),input.projectRole().name()),422,"PROJECT_ROLE_IMMUTABLE","Project membership role cannot be changed.");
         validateGrants(input.projectRole(),input.permissions());
         require(!Objects.equals(project.get("principalResearcherId"),user)&&input.projectRole()!=MemberRole.PRINCIPAL_RESEARCHER,409,"PRINCIPAL_IMMUTABLE","The approved principal membership is protected.");
         store.execute("update project_member set project_role=:role,version=version+1 where project_id=:id and user_id=:user",map("id",id,"user",user,"role",input.projectRole()));
@@ -210,7 +215,11 @@ public class ProjectService {
     }
     private void validateGrants(MemberRole role,List<String> permissions) {
         var grants=permissions==null?List.<String>of():permissions;
-        require(new HashSet<>(grants).size()==grants.size()&&PERMISSIONS.containsAll(grants),422,"INVALID_PERMISSIONS","Permissions must be distinct supported project grants.");
+        var allowed=role==MemberRole.STUDENT ? new HashSet<>(studentPermissions().stream().map(row->text(row,"code")).toList()) : PERMISSIONS;
+        require(new HashSet<>(grants).size()==grants.size()&&allowed.containsAll(grants),422,"INVALID_PERMISSIONS","Permissions must be distinct supported project grants.");
+    }
+    public List<Map<String,Object>> studentPermissions() {
+        return store.query("select code,label from student_project_permission_catalog where active=true order by label",Map.of());
     }
     private void grants(UUID project,UUID user,List<String> permissions,UUID actor) {
         store.execute("delete from project_member_permission where project_id=:project and user_id=:user",map("project",project,"user",user));

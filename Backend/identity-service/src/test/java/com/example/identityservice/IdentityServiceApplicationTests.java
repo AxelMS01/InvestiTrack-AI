@@ -95,6 +95,14 @@ class IdentityServiceApplicationTests {
             .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/me").with(as("not-provisioned"))).andExpect(status().isForbidden());
     }
+    @Test void researcherDirectoryIsLimitedToActiveStudents() throws Exception {
+        fixture("institutional|student",Status.ACTIVE,"STUDENT");
+        fixture("institutional|inactive",Status.DEACTIVATED,"STUDENT");
+        mvc.perform(get("/api/v1/users").with(as("institutional|researcher")).param("role","STUDENT").param("status","ACTIVE"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].displayName").value("Name institutional|student"));
+        mvc.perform(get("/api/v1/users").with(as("institutional|researcher")).param("role","RESEARCHER").param("status","ACTIVE")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/users").with(as("institutional|researcher")).param("role","STUDENT")).andExpect(status().isForbidden());
+    }
     @Test void provisioningIsIdempotentAndRejectsConflictingRequestsAndDuplicateEmails() throws Exception {
         String body=createBody("external-subject","new@university.test");
         var first=mvc.perform(post("/api/v1/users").with(as("institutional|admin")).header("Idempotency-Key","create-1").contentType("application/json").content(body))

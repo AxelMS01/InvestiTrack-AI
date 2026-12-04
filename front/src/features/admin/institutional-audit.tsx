@@ -5,6 +5,7 @@ import { request } from '../../api/http-client';
 import { downloadExport, id, page, params, write } from '../../api/institutional';
 import { CursorNavigation, Field, Form, QueryStatus, Select } from '../shared/institutional-ui';
 import { field, useSave } from '../shared/institutional-forms';
+import { EntitySelect, UserSelect } from '../shared/entity-select';
 
 const key = ['institutional', 'audit'] as const;
 const job = z.object({ id, status: z.string(), recordCount: z.number().nullish() });
@@ -19,8 +20,6 @@ const event = z.object({
   resource: z.object({ id: id.nullish(), type: z.string() }),
 });
 const filters = [
-  { name: 'actorId', label: 'ID del actor' },
-  { name: 'projectId', label: 'ID del proyecto' },
   { name: 'action', label: 'Acción' },
   { name: 'sourceService', label: 'Servicio' },
   { name: 'from', label: 'Desde', type: 'date' },
@@ -68,16 +67,17 @@ export function InstitutionalAuditPage() {
         submit={(form) => {
           setCriteria(
             Object.fromEntries(
-              [...filters.map(({ name }) => name), 'outcome'].map((name) => [
-                name,
-                field(form, name),
-              ]),
+              [...filters.map(({ name }) => name), 'outcome', 'actorId', 'projectId'].map(
+                (name) => [name, field(form, name)],
+              ),
             ),
           );
           setCursors([]);
           setSelected(undefined);
         }}
       >
+        <UserSelect name="actorId" label="Persona" />
+        <EntitySelect collection="projects" name="projectId" label="Proyecto" />
         {filters.map((item) => (
           <Field key={item.name} {...item} />
         ))}

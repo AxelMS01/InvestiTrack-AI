@@ -2,6 +2,10 @@
 
 ## Incidencia posterior: carga máxima
 
+**Resuelta posteriormente:** CI aprobó el commit de fusión `b6da6db79852312201710ab97d69e1fd8d534768`, que fue desplegado en Azure. Un PDF sintético de 50 000 000 bytes cargado por HTTPS alcanzó CLEAN, SUCCEEDED e INDEXED. Una solicitud directa de 50 000 001 bytes recibió 413; una carga menor se aceptó, el tamaño manipulado recibió 413 y la reutilización recibió 409. Tras la prueba interna se retiró el límite temporal de 5 MB. Se mantuvieron las imágenes anteriores como `investitrack-recovery/api-gateway:pre-memory-fix-20261204` y `investitrack-recovery/document-service:pre-memory-fix-20261204`. Los párrafos siguientes describen el incidente y la mitigación anteriores.
+
+Un navegador automatizado inició sesión con las seis cuentas sintéticas y recibió 200 de `/api/v1/me` en cada una. Los recorridos completos de cada rol y la revisión de credenciales históricas de sistemas externos siguen pendientes.
+
 Una prueba sintética posterior de 50 000 000 bytes en Azure provocó errores de memoria en Document Service y en el gateway; no se completó la carga. Como mitigación, el proxy público limita temporalmente las solicitudes de contenido documental a **5 000 000 bytes** y respondió 413 a una declaración superior. La configuración previa se guardó en `/home/azureuser/.investitrack-backups/pre-final-20261204T074339Z/nginx-before-memory-mitigation.conf`. Esta medida cambia temporalmente el límite efectivo y prevalece sobre cualquier indicación anterior de disponibilidad de 50 MB. Se requiere corregir y validar el procesamiento antes de retirarla.
 
 Una consulta de 64 pares de roles y bases de PostgreSQL en Azure no encontró permisos de conexión a bases ajenas entre las ocho cuentas examinadas. El gateway mantiene notificaciones deshabilitadas. La comparación de 29 valores sensibles activos con valores de 21 versiones históricas de nueve archivos de configuración locales no encontró coincidencias; no es una auditoría completa de todos los secretos o sistemas externos.

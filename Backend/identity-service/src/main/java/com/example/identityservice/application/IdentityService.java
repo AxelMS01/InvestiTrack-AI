@@ -114,7 +114,12 @@ public class IdentityService {
         require(header.equals("\""+u.version()+"\""),412,"VERSION_CONFLICT","The user was changed. Fetch the current version.");
     }
     public Page<?> search(User actor, String q, List<String> statuses, String role, int limit, String cursor) {
-        lookup(actor); require(limit>=1 && limit<=100,400,"INVALID_LIMIT","Limit must be between 1 and 100.");
+        if(!administrator(actor) && !repo.roles(actor.id()).contains("COORDINATOR")) {
+            require(repo.roles(actor.id()).contains("RESEARCHER") && "STUDENT".equals(role)
+                && statuses!=null && statuses.size()==1 && "ACTIVE".equals(statuses.getFirst()),
+                403,"FORBIDDEN","Researchers may only list active students.");
+        }
+        require(limit>=1 && limit<=100,400,"INVALID_LIMIT","Limit must be between 1 and 100.");
         if(statuses!=null) for(var s:statuses) try { Status.valueOf(s); } catch(Exception e) { throw new ApiException(400,"INVALID_STATUS","Unknown status."); }
         String scope=sha(Objects.toString(q,"")+"|"+statuses+"|"+role+"|"+actor.id()); UUID after=null;
         if(cursor!=null) try {

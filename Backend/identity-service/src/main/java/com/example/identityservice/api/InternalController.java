@@ -37,7 +37,7 @@ public class InternalController {
     @GetMapping("/users/{id}/status")
     public Map<String,Object> status(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id) {
         workload(jwt); var u=repo.user(id);
-        return Map.of("userId",id,"active",u.active(),"roles",repo.roles(id),"identityVersion",u.version());
+        return Map.of("userId",id,"active",u.active(),"roles",repo.roles(id),"identityVersion",u.version(),"displayName",u.displayName());
     }
     @PostMapping("/authorization/check")
     public Decision check(@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Check in) {

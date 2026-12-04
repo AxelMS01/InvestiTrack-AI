@@ -49,10 +49,18 @@ public class RemoteServices {
             return caller;
         } catch(ApiException e){throw e;} catch(RuntimeException e){throw unavailable();}
     }
-    public void activeUser(UUID user) {
+    public Map<String,Object> userStatus(UUID user) {
         var result=workload("identity","GET","/internal/v1/users/"+user+"/status",null);
         require(user.toString().equals(Objects.toString(result.get("userId")))&&result.get("active") instanceof Boolean,503,"DEPENDENCY_UNAVAILABLE","Identity returned an invalid account status.");
-        require(Boolean.TRUE.equals(result.get("active")),422,"INVALID_MEMBER","The selected user must be an active application account.");
+        return result;
+    }
+    public void activeUser(UUID user) {
+        require(Boolean.TRUE.equals(userStatus(user).get("active")),422,"INVALID_MEMBER","The selected user must be an active application account.");
+    }
+    public void activeStudent(UUID user) {
+        var status=userStatus(user);
+        require(Boolean.TRUE.equals(status.get("active")) && status.get("roles") instanceof List<?> roles && roles.contains("STUDENT"),
+            422,"INVALID_STUDENT","The selected user must be an active student.");
     }
     public Map<String,Object> approved(UUID proposal,UUID approval) {
         return workload("proposal","GET","/internal/v1/proposals/"+proposal+"/project-creation-data"+(approval==null?"":"?approvalId="+approval),null);

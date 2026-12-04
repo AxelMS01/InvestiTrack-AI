@@ -1,12 +1,14 @@
 # Plan de pruebas manuales — InvestiTrack AI
 
-**Limitación temporal:** el proxy público rechaza actualmente cargas de contenido superiores a **5 000 000 bytes**, para evitar agotamiento de memoria detectado al probar 50 000 000 bytes. No marcar SEC-02 como aprobado en Azure hasta desplegar y comprobar la corrección.
+**Actualización posterior:** desplegado `b6da6db79852312201710ab97d69e1fd8d534768`; se retiró la mitigación temporal después de comprobar por HTTPS una carga de 50 000 000 bytes y su procesamiento CLEAN, SUCCEEDED e INDEXED. Una solicitud directa de 50 000 001 bytes se rechazó con 413; también se probaron una carga menor, el tamaño manipulado y la reutilización. Las pruebas manuales de navegador siguen pendientes.
+
+Un navegador automatizado inició sesión con cada una de las seis cuentas y comprobó respuesta 200 de `/api/v1/me`. Esto verifica el acceso en navegador, no los recorridos completos ni las autorizaciones de cada pantalla.
 
 Fecha: 4 de diciembre de 2026. URL: https://investitrack-ai.northcentralus.cloudapp.azure.com
 
-**Estado al 4 de diciembre de 2026:** versión integrada desplegada en `356b86cd6f42695cddf5aeb6fb543390514f9355`. Las pruebas manuales de esta tabla siguen pendientes. Hay seis cuentas sintéticas verificadas, una propuesta enviada, otra aprobada, un proyecto aprobado, una actividad y un documento sintético procesado. No usar documentos institucionales sensibles. Las credenciales están en el archivo privado `/home/azureuser/.investitrack-backups/qa-20261204T080551Z-dcca14/credentials.json` de la VM; obtenerlas por SSH en una terminal privada, sin pegarlas en capturas ni informes.
+**Estado al 4 de diciembre de 2026:** versión integrada desplegada en `b6da6db79852312201710ab97d69e1fd8d534768`. Las pruebas manuales de esta tabla siguen pendientes. Hay seis cuentas sintéticas verificadas, una propuesta enviada, otra aprobada, un proyecto aprobado, una actividad y documentos sintéticos procesados. No usar documentos institucionales sensibles. Las credenciales están en el archivo privado `/home/azureuser/.investitrack-backups/qa-20261204T080551Z-dcca14/credentials.json` de la VM; obtenerlas por SSH en una terminal privada, sin pegarlas en capturas ni informes.
 
-La prueba automatizada en Azure confirmó carga autenticada, rechazo de longitud manipulada y repetición, aislamiento, antivirus CLEAN, extracción, indexación y respuesta real de Gemini con referencia. La prueba de límites de 49 999 999, 50 000 000 y 50 000 001 bytes se realizó en infraestructura aislada local; el extremo igual también se probó con MinIO y PostgreSQL reales locales. Los recorridos de navegador y formatos PDF/DOCX aún requieren ejecución manual.
+La prueba automatizada en Azure confirmó carga autenticada, rechazo de longitud manipulada y repetición, aislamiento, antivirus CLEAN, extracción, indexación y respuesta real de Gemini con referencia. La prueba de límites de 49 999 999, 50 000 000 y 50 000 001 bytes se realizó en infraestructura aislada local; en Azure se probó también un PDF exacto de 50 000 000 bytes por HTTPS y una solicitud superior rechazada. Los recorridos de navegador y DOCX aún requieren ejecución manual.
 
 En cada caso registrar **observado**, **estado** (pendiente/aprobado/fallido/bloqueado), **evidencia** y **severidad** (crítica/alta/media/baja). Usar únicamente cuentas y registros sintéticos identificados como QA. Si falta un botón o un dato previo, registrar bloqueado y no asumir que la operación pasó. Las rutas y botones pueden variar en la versión pública actual.
 
@@ -62,7 +64,7 @@ En cada caso registrar **observado**, **estado** (pendiente/aprobado/fallido/blo
 
 | ID | Pantalla y pasos / datos | Resultado esperado | Observado | Estado | Evidencia | Severidad |
 |---|---|---|---|---|---|---|
-| RAG-01 | Cargar PDF, DOCX y TXT sintéticos con un dato exclusivo; esperar estado procesado. | Cada archivo autorizado se extrae e indexa realmente. | TXT aprobado por API; formatos y navegador pendientes. | Pendiente | Humo sintético en Azure | — |
+| RAG-01 | Cargar PDF, DOCX y TXT sintéticos con un dato exclusivo; esperar estado procesado. | Cada archivo autorizado se extrae e indexa realmente. | TXT y PDF aprobados por API; DOCX y navegador pendientes. | Pendiente | Humo sintético en Azure | — |
 | RAG-02 | **Asistente IA** → nueva conversación; preguntar por el dato exclusivo y abrir la referencia. | Respuesta real sustentada en fragmento y ubicación verificables; distinguir fuentes consultadas de citas utilizadas. | Aprobado por API con TXT; navegador pendiente. | Pendiente | Humo sintético en Azure | — |
 | SEC-01 | Con otra cuenta sin acceso, intentar abrir la conversación y el documento QA cambiando la URL; repetir tras revocar acceso. | Acceso denegado y contenido privado no recuperado. | — | Pendiente | — | — |
 | SEC-02 | En entorno controlado, intentar archivos de 49 999 999, 50 000 000 y 50 000 001 bytes, contenido corrupto y carga directa manipulada. | Los dos primeros respetan el límite; el último y las manipulaciones se rechazan sin almacenar contenido no autorizado. Registrar medición técnica. | Límites y manipulación verificados en entorno local aislado; manipulación rechazada en Azure. | Pendiente | Humo y pruebas técnicas | — |

@@ -51,6 +51,7 @@ project	GET	/api/v1/projects/{projectId}/history
 project	POST	/api/v1/projects/{projectId}/transitions
 project	GET	/api/v1/projects/{projectId}/progress
 project	POST	/api/v1/projects/{projectId}/progress/recalculation
+project	GET	/api/v1/projects/{projectId}/student-permissions
 project	GET	/api/v1/projects/{projectId}/members
 project	POST	/api/v1/projects/{projectId}/members
 project	GET	/api/v1/projects/{projectId}/members/{userId}
