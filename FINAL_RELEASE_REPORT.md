@@ -9,7 +9,7 @@
 - Producción observada por SSH: `df411c8477b80677a335344fee53798bae8ecb54`, rama `deploy/azure` sin cambios rastreados informados. No se modificó el código ni la configuración de producción en esta intervención.
 - `origin/deploy/azure`: `9a443f8`, no desplegado en la VM al inspeccionarla. Las PR anteriores #8 (funcional) y #9 (RAG inicial) ya están integradas en esta referencia.
 - Candidata local: `integration/final-release`, merge `a2efea8ac168fd3ea08503ead6c6f211c836ae5d`, integra `feature/functional-redesign` (`fdc1a00`) y `feature/rag-pipeline` (`2a8fd15`) sin conflictos. El merge incluye el código RAG `04ef798` y los selectores `fdc1a00`; no se duplicaron los commits ya integrados.
-- Publicación de la candidata, PR final y CI remota: pendientes de verificar. No se ha actualizado `deploy/azure` ni aplicado una migración en Azure.
+- Rama candidata publicada y [PR #10](https://github.com/AxelMS01/InvestiTrack-AI/pull/10) abierto en borrador hacia `deploy/azure`. La CI del commit `37cab30` estaba en curso al registrar esta actualización; consultar el PR para el resultado y el commit exacto. No se ha actualizado `deploy/azure` ni aplicado una migración en Azure.
 
 ## Pruebas de la candidata
 
