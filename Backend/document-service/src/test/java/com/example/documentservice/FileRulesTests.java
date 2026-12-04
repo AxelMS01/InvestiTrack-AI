@@ -16,6 +16,13 @@ class FileRulesTests {
         assertThat(FileRules.matches("GIF89a".getBytes(),"image/gif")).isTrue();
         assertThat(FileRules.sha256(new byte[0])).isEqualTo("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     }
+    @Test void acceptsOnlyNonemptyUtf8PlainText(){
+        assertThat(FileRules.declared("notas.txt","text/plain",10,100,"a".repeat(64))).isEqualTo("txt");
+        assertThat(FileRules.matches("LUCERO-792\n".getBytes(java.nio.charset.StandardCharsets.UTF_8),"text/plain")).isTrue();
+        assertThat(FileRules.matches(new byte[]{(byte)0xff},"text/plain")).isFalse();
+        assertThat(FileRules.matches(new byte[]{'a',0,'b'},"text/plain")).isFalse();
+        assertThat(FileRules.matches("  ".getBytes(),"text/plain")).isFalse();
+    }
     byte[] zip(String... paths) throws IOException {var bytes=new ByteArrayOutputStream();try(var z=new ZipOutputStream(bytes)){for(String path:paths){z.putNextEntry(new ZipEntry(path));z.write("<xml/>".getBytes());z.closeEntry();}}return bytes.toByteArray();}
     @Test void officeContainersMustMatchTheirDeclaredFamilyAndExcludeMacros() throws Exception {
         String docx=FileRules.TYPES.get("docx");assertThat(FileRules.matches(zip("[Content_Types].xml","word/document.xml"),docx)).isTrue();
