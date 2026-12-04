@@ -1,6 +1,6 @@
 # InvestiTrack AI en Azure: registro de despliegue
 
-**Mitigación posterior:** tras un error de memoria al cargar 50 000 000 bytes, el proxy público limita temporalmente el contenido documental a 5 000 000 bytes. La configuración anterior está en `/home/azureuser/.investitrack-backups/pre-final-20261204T074339Z/nginx-before-memory-mitigation.conf`; no restaurarla hasta validar y desplegar la corrección de memoria.
+**Actualización posterior:** tras un error de memoria al cargar 50 000 000 bytes se desplegó el commit `b6da6db79852312201710ab97d69e1fd8d534768`, con CI aprobada. La prueba interna y luego la pública aceptaron un PDF sintético de 50 000 000 bytes y alcanzaron CLEAN, SUCCEEDED e INDEXED. El proxy volvió al límite de 50 000 000 bytes; una solicitud superior recibió 413. La configuración previa a la mitigación se conserva en `/home/azureuser/.investitrack-backups/pre-final-20261204T074339Z/nginx-before-memory-mitigation.conf`.
 
 ## Estado posterior — 4 de diciembre de 2026
 
