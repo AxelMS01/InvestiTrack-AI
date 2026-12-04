@@ -66,7 +66,6 @@ const workspaces: Record<Role, Item[]> = {
     item('/administracion/roles', 'Asignación de roles', ShieldCheck, 'role:assign'),
     item('/administracion/unidades', 'Unidades académicas', FolderKanban, 'academic-unit:manage'),
     item('/administracion/auditoria', 'Auditoría', ClipboardCheck, 'audit:read'),
-    item('/administracion/configuracion', 'Preferencias', UserRound, 'user:read'),
     profile,
   ],
   coordinator: [
@@ -103,7 +102,6 @@ const workspaces: Record<Role, Item[]> = {
       'project:student-propose',
     ),
     tasks,
-    item('/actividades/hitos', 'Hitos', CalendarDays, 'activity:read'),
     item('/actividades/calendario', 'Seguimiento', CalendarDays, 'activity:read'),
     item('/documentos', 'Documentos', FileText, 'document:read'),
     evidence,

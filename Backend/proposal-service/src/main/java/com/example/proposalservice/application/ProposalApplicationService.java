@@ -212,11 +212,10 @@ public class ProposalApplicationService {
                 422,"INCOMPLETE_PROPOSAL","Complete the research area, abstract, problem, methodology, expected results, duration and general objective before submission.");
             p.setSubmittedAt(Instant.now()); p.setSubmittedBy(c.id());
         }
-        var assignments=currentAssignments(p);
-        if(to==ProposalStatus.UNDER_REVIEW) require(assignments.stream().anyMatch(a->a.getStatus()==EvaluatorAssignmentStatus.ASSIGNED || a.getStatus()==EvaluatorAssignmentStatus.ACCEPTED),409,"EVALUATOR_REQUIRED","Assign an evaluator before starting review.");
         if(from==ProposalStatus.UNDER_REVIEW) {
-            var active=assignments.stream().filter(a->a.getStatus()!=EvaluatorAssignmentStatus.REVOKED && a.getStatus()!=EvaluatorAssignmentStatus.DECLINED).toList();
-            require(!active.isEmpty() && active.stream().allMatch(a->a.getStatus()==EvaluatorAssignmentStatus.COMPLETED),409,"EVALUATIONS_INCOMPLETE","All active evaluator assignments must be completed before a decision.");
+            require(!participant(p,c),403,"SELF_DECISION_FORBIDDEN","A participant cannot decide on their own proposal.");
+            if(to==ProposalStatus.REJECTED || to==ProposalStatus.CHANGES_REQUESTED)
+                require(input.reason()!=null && !input.reason().isBlank(),422,"DECISION_REASON_REQUIRED","A reason is required when rejecting or requesting changes.");
             var decision=new ProposalDecisionEntity(p,ProposalDecision.valueOf(to.name()),Instant.now(),c.id()); decision.setRationale(input.reason()); em.persist(decision); em.flush();
             if(to==ProposalStatus.APPROVED) {
                 require(input.creationPlan()!=null,422,"CREATION_PLAN_REQUIRED","Approval requires coordinatorId and plannedEndDate in creationPlan.");
