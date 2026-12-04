@@ -62,7 +62,7 @@ class ProposalApiTests extends com.example.proposalservice.PostgresTestSupport {
     String etag(String path,UUID user,String role) throws Exception { return mvc.perform(get(path).with(as(user,role))).andExpect(status().isOk()).andReturn().getResponse().getHeader("ETag"); }
     JsonNode transition(String path,String target,UUID user,String role) throws Exception {
         return json.readTree(mvc.perform(post(path+"/transitions").with(as(user,role)).header("If-Match",etag(path,user,role))
-            .contentType("application/json").content("{\"targetStatus\":\""+target+"\""+(target.equals("APPROVED")?",\"creationPlan\":{\"coordinatorId\":\""+coordinator+"\",\"startDate\":\"2026-12-01\",\"plannedEndDate\":\"2027-12-01\"}":"")+"}"))
+            .contentType("application/json").content("{\"targetStatus\":\""+target+"\""+(target.equals("CHANGES_REQUESTED") || target.equals("REJECTED")?",\"reason\":\"Please revise\"":"")+(target.equals("APPROVED")?",\"creationPlan\":{\"coordinatorId\":\""+coordinator+"\",\"startDate\":\"2026-12-01\",\"plannedEndDate\":\"2027-12-01\"}":"")+"}"))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
 
@@ -118,26 +118,20 @@ class ProposalApiTests extends com.example.proposalservice.PostgresTestSupport {
         mvc.perform(delete(draft).with(as(owner,"RESEARCHER")).header("If-Match",etag(draft,owner,"RESEARCHER"))).andExpect(status().isNoContent());
         mvc.perform(get(draft).with(as(owner,"RESEARCHER"))).andExpect(status().isNotFound());
     }
-    @Test void resubmissionRequiresFreshEvaluationAssignments() throws Exception {
+    @Test void coordinatorCanReturnAndApproveWithoutEvaluatorAssignments() throws Exception {
         String path="/api/v1/proposals/"+create().get("id").stringValue();
         transition(path,"SUBMITTED",owner,"RESEARCHER");
-        String assignmentBody="{\"evaluatorId\":\""+evaluator+"\"}";
-        mvc.perform(post(path+"/evaluator-assignments").with(as(coordinator,"COORDINATOR")).header("If-Match",etag(path,coordinator,"COORDINATOR"))
-            .contentType("application/json").content(assignmentBody)).andExpect(status().isCreated());
         transition(path,"UNDER_REVIEW",coordinator,"COORDINATOR");
-        var evaluation=json.readTree(mvc.perform(post(path+"/evaluations").with(as(evaluator,"EVALUATOR")).contentType("application/json")
-            .content("{\"criteria\":[{\"criterionCode\":\""+criterionCode+"\",\"score\":4}],\"decision\":\"REQUEST_CHANGES\"}"))
-            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
-        String evaluationPath=path+"/evaluations/"+evaluation.get("id").stringValue();
-        mvc.perform(post(evaluationPath+"/submission").with(as(evaluator,"EVALUATOR")).header("If-Match",etag(evaluationPath,evaluator,"EVALUATOR"))).andExpect(status().isOk());
+        mvc.perform(post(path+"/transitions").with(as(coordinator,"COORDINATOR")).header("If-Match",etag(path,coordinator,"COORDINATOR"))
+            .contentType("application/json").content("{\"targetStatus\":\"CHANGES_REQUESTED\",\"reason\":\"  \"}"))
+            .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("DECISION_REASON_REQUIRED"));
+        mvc.perform(post(path+"/transitions").with(as(owner,"COORDINATOR")).header("If-Match",etag(path,owner,"COORDINATOR"))
+            .contentType("application/json").content("{\"targetStatus\":\"REJECTED\",\"reason\":\"reason\"}"))
+            .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SELF_DECISION_FORBIDDEN"));
         transition(path,"CHANGES_REQUESTED",coordinator,"COORDINATOR");
         transition(path,"SUBMITTED",owner,"RESEARCHER");
-        mvc.perform(post(path+"/transitions").with(as(coordinator,"COORDINATOR")).header("If-Match",etag(path,coordinator,"COORDINATOR"))
-            .contentType("application/json").content("{\"targetStatus\":\"UNDER_REVIEW\"}"))
-            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVALUATOR_REQUIRED"));
-        mvc.perform(post(path+"/evaluator-assignments").with(as(coordinator,"COORDINATOR")).header("If-Match",etag(path,coordinator,"COORDINATOR"))
-            .contentType("application/json").content(assignmentBody)).andExpect(status().isCreated());
         transition(path,"UNDER_REVIEW",coordinator,"COORDINATOR");
+        transition(path,"APPROVED",coordinator,"COORDINATOR");
     }
 
     @Test void evaluationWorkflowReleasesOnlySubmittedResultsAndPersistsApprovalSnapshot() throws Exception {
@@ -153,7 +147,7 @@ class ProposalApiTests extends com.example.proposalservice.PostgresTestSupport {
         String evaluationPath=path+"/evaluations/"+evaluation.get("id").stringValue();
         mvc.perform(get(evaluationPath).with(as(owner,"RESEARCHER"))).andExpect(status().isNotFound());
         mvc.perform(post(path+"/transitions").with(as(coordinator,"COORDINATOR")).header("If-Match",etag(path,coordinator,"COORDINATOR")).contentType("application/json").content("{\"targetStatus\":\"APPROVED\"}"))
-            .andExpect(status().isConflict());
+            .andExpect(status().isUnprocessableEntity());
         mvc.perform(post(evaluationPath+"/submission").with(as(evaluator,"EVALUATOR")).header("If-Match",etag(evaluationPath,evaluator,"EVALUATOR")))
             .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUBMITTED"));
         mvc.perform(patch(evaluationPath).with(as(evaluator,"EVALUATOR")).header("If-Match",etag(evaluationPath,evaluator,"EVALUATOR")).contentType("application/json").content(criteria)).andExpect(status().isConflict());
