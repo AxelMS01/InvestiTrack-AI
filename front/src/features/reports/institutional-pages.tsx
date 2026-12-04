@@ -6,6 +6,7 @@ import { request } from '../../api/http-client';
 import { downloadExport, id, page, params, write } from '../../api/institutional';
 import { CursorNavigation, Field, Form, QueryStatus, Select } from '../shared/institutional-ui';
 import { field, useSave } from '../shared/institutional-forms';
+import { EntitySelect } from '../shared/entity-select';
 
 const key = ['institutional', 'reporting'] as const;
 const deadline = z.object({
@@ -247,7 +248,7 @@ export function InstitutionalReportsPage() {
               error={create.error}
             >
               <p>{definitions.data.items.find((value) => value.code === selected)?.description}</p>
-              <Field name="project" label="ID de proyecto (opcional)" />
+              <EntitySelect collection="projects" name="project" label="Proyecto (opcional)" />
               {selected === 'PROJECT_PORTFOLIO_STATUS' && (
                 <>
                   <Select name="status" label="Estado del proyecto" options={states} />

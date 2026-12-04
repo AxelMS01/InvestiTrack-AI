@@ -81,7 +81,13 @@ class ConversationControllerTests {
         String proposalId = UUID.randomUUID().toString();
 
         when(jdbc.queryForList(anyString(), any(Object[].class)))
-                .thenReturn(List.of(Map.of("id", conversationId)));
+                .thenAnswer(invocation -> {
+                    String sql=invocation.getArgument(0);
+                    if (sql.contains("ai_document_chunks")) return retrieve
+                            ? List.of(Map.of("content", "Synthetic evidence LUCERO-792", "page", 2)) : List.of();
+                    if (sql.contains("ai_conversations")) return List.of(Map.of("id", conversationId));
+                    return List.of();
+                });
         AtomicReference<Map<String, Object>> context = new AtomicReference<>();
         var prompt = chat.prompt().toolContext(anyMap());
         when(chat.prompt().toolContext(anyMap())).thenAnswer(invocation -> {
@@ -124,7 +130,11 @@ class ConversationControllerTests {
         assertEquals(List.of(proposalId), result.get("proposalIds"));
         List<?> sources = (List<?>) result.get("sources");
         // A document appearing in the catalogue is not evidence that its content was retrieved.
-        if (retrieve) assertEquals(documentId.toString(), ((Map<?, ?>) sources.getFirst()).get("documentId"));
+        if (retrieve) {
+            assertEquals(documentId.toString(), ((Map<?, ?>) sources.getFirst()).get("documentId"));
+            assertEquals("Synthetic evidence LUCERO-792", ((Map<?, ?>) sources.getFirst()).get("excerpt"));
+            assertEquals(2, ((Map<?, ?>) sources.getFirst()).get("page"));
+        }
         else assertEquals(List.of(), sources);
     }
 }

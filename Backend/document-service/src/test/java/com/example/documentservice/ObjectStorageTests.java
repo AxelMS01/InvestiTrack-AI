@@ -11,7 +11,6 @@ import static org.assertj.core.api.Assertions.*;
 class ObjectStorageTests {
     @Test void presigningUsesPublicEndpointAndBoundedExpirationWithoutCallingStorage(){
         var storage=new ObjectStorage("http://internal:9000","https://download.example","test-access","test-secret","documents","us-east-1");
-        var upload=URI.create(storage.uploadUrl("uploads/test"));assertThat(upload.getHost()).isEqualTo("download.example");assertThat(upload.getRawQuery()).contains("X-Amz-Expires=900","X-Amz-Signature=");
         var download=URI.create(storage.downloadUrl("documents/test","Research é.pdf"));assertThat(download.getRawQuery()).contains("X-Amz-Expires=60","response-content-disposition=","response-cache-control=");
     }
     @Test void storageClientSignsServerRequestsAndBoundsReads() throws Exception {

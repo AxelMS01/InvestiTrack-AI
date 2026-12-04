@@ -8,8 +8,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
+import java.io.InputStream;
+import java.io.IOException;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 import static com.example.documentservice.api.ApiException.*;
 import static com.example.documentservice.infrastructure.DocumentStore.map;
@@ -22,23 +25,26 @@ public class Documents {
     private final RemoteServices remote;
     private final DomainEvents events;
     private final long maximum;
+    private final Semaphore uploadSlot = new Semaphore(1);
     public Documents(DocumentStore store,ObjectStorage storage,RemoteServices remote,DomainEvents events,@Value("${document.upload.max-bytes}") long maximum) {
-        this.store=store;this.storage=storage;this.remote=remote;this.events=events;this.maximum=maximum;
+        this.store=store;this.storage=storage;this.remote=remote;this.events=events;this.maximum=Math.min(maximum,50_000_000L);
     }
     public Map<String,Object> initialize(Caller caller,UUID target,Upload input,String key,String match) {
         FileRules.declared(input.fileName(),input.contentType(),input.sizeBytes(),maximum,input.sha256());
         return idempotent(caller.id()+":upload:"+target,key,input,()->{
             remote.context(caller,input.context());
+            store.lock("upload-limit:"+caller.id());
+            long active=((Number)store.one("select count(*) as total from upload_session where initiated_by=:owner and status='INITIALIZED' and expires_at>now()",map("owner",caller.id())).orElseThrow().get("total")).longValue();
+            require(active<5,429,"TOO_MANY_PENDING_UPLOADS","Too many uploads are pending.");
             if(target!=null) {
                 var doc=editable(caller,target);etag(doc,match);unheld(doc);
                 require(!"DELETED".equals(doc.get("status")),409,"DOCUMENT_DELETED","Restore the document first.");
                 require(context(doc).equals(input.context())&&doc.get("classification").equals(input.classification().name())&&doc.get("documentType").equals(input.documentType()),422,"VERSION_CONTEXT_MISMATCH","New versions must retain the document context, classification and type.");
             }
             UUID id=UUID.randomUUID();String temporary="uploads/"+id;Instant expires=Instant.now().plusSeconds(900);
-            String url=storage.uploadUrl(temporary);
             store.insert("upload_session",map("id",id,"initiatedBy",caller.id(),"targetDocumentId",target,"requestBody",input,
                 "temporaryStorageKey",temporary,"status","INITIALIZED","expiresAt",expires));
-            return map("uploadId",id,"method","PUT","uploadUrl",url,"requiredHeaders",Map.of("Content-Type",input.contentType()),"expiresAt",expires);
+            return map("uploadId",id,"method","PUT","expiresAt",expires);
         });
     }
     public long maximumUploadBytes() { return maximum; }
@@ -49,12 +55,31 @@ public class Documents {
         require("INITIALIZED".equals(session.get("status")),409,"UPLOAD_ALREADY_COMPLETED","The upload can no longer be cancelled.");
         store.update("upload_session",id,map("status","CANCELLED"));
     }
+    public Map<String,Object> receive(Caller caller,UUID id,InputStream stream,long contentLength) {
+        require(uploadSlot.tryAcquire(),429,"UPLOAD_BUSY","Another upload is being processed.");
+        try {
+            var session=owned(caller,id,true);
+            require("INITIALIZED".equals(session.get("status"))&&((Instant)session.get("expiresAt")).isAfter(Instant.now()),409,"UPLOAD_EXPIRED_OR_CANCELLED","The upload is no longer active.");
+            Upload input=store.json().convertValue(session.get("requestBody"),Upload.class);
+            remote.context(caller,input.context());
+            require(input.sizeBytes()<=maximum,413,"OBJECT_TOO_LARGE","The upload exceeds the permitted size.");
+            require(contentLength<0||contentLength==input.sizeBytes(),413,"UPLOAD_SIZE_MISMATCH","The upload size differs from its declaration.");
+            byte[] bytes;
+            try { bytes=stream.readNBytes(Math.toIntExact(input.sizeBytes())+1); }
+            catch(IOException error) { throw new ApiException(400,"UPLOAD_INTERRUPTED","The upload could not be read."); }
+            return commit(caller,id,session,input,bytes);
+        } finally { uploadSlot.release(); }
+    }
     public Map<String,Object> complete(Caller caller,UUID id) {
         var session=owned(caller,id,true);
         if("COMPLETED".equals(session.get("status")))return uploadView(session);
         require("INITIALIZED".equals(session.get("status"))&&((Instant)session.get("expiresAt")).isAfter(Instant.now()),409,"UPLOAD_EXPIRED_OR_CANCELLED","The upload is no longer active.");
         Upload input=store.json().convertValue(session.get("requestBody"),Upload.class);remote.context(caller,input.context());
+        require(input.sizeBytes()<=maximum,413,"OBJECT_TOO_LARGE","The upload exceeds the permitted size.");
         byte[] bytes=storage.read(session.get("temporaryStorageKey").toString(),input.sizeBytes());
+        return commit(caller,id,session,input,bytes);
+    }
+    private Map<String,Object> commit(Caller caller,UUID id,Map<String,Object> session,Upload input,byte[] bytes) {
         require(bytes.length==input.sizeBytes()&&FileRules.sha256(bytes).equals(input.sha256()),422,"UPLOAD_INTEGRITY_MISMATCH","The object size or checksum differs from the declaration.");
         require(FileRules.matches(bytes,input.contentType()),415,"FILE_SIGNATURE_MISMATCH","The file signature does not match an approved format.");
         Map<String,Object> doc;int number=1;
@@ -68,7 +93,7 @@ public class Documents {
             number=((Number)doc.get("currentVersionNumber")).intValue()+1;
             save(doc,map("currentVersionNumber",number,"status","PROCESSING","accessVersion",access(doc)+1),caller.id());
         }
-        UUID version=UUID.randomUUID();String committed="documents/"+doc.get("id")+"/"+version;
+        UUID version=UUID.randomUUID();String committed="documents/controlled/"+id;
         // Replaying an unexpired PUT URL can only change the temporary key, never these validated bytes.
         storage.write(committed,bytes,input.contentType());
         store.insert("document_version",map("id",version,"documentId",doc.get("id"),"versionNumber",number,"originalFileName",input.fileName(),"declaredContentType",input.contentType(),
@@ -193,7 +218,21 @@ public class Documents {
         String next=more?Base64.getUrlEncoder().withoutPadding().encodeToString((scope+":"+last).getBytes(StandardCharsets.UTF_8)):null;
         return map("items",items,"page",map("limit",limit,"nextCursor",next,"hasMore",more));
     }
-    public void expireUploads(){store.execute("update upload_session set status='EXPIRED' where status='INITIALIZED' and expires_at<now()",Map.of());}
+    public void expireUploads(){
+        store.execute("update upload_session set status='EXPIRED' where status='INITIALIZED' and expires_at<now()",Map.of());
+        var expired=store.query("select id, temporary_storage_key from upload_session where temporary_cleaned_at is null and expires_at<now()-interval '1 minute' and status in ('EXPIRED','CANCELLED','COMPLETED') and temporary_storage_key='uploads/' || id::text order by expires_at limit 25 for update skip locked",Map.of());
+        for(var session:expired) {
+            try {
+                storage.removeTemporary(session.get("temporaryStorageKey").toString());
+                String candidate="documents/controlled/"+session.get("id");
+                if(store.one("select id from document_version where storage_key=:key",map("key",candidate)).isEmpty())
+                    storage.removeTemporary(candidate);
+                store.update("upload_session",(UUID)session.get("id"),map("temporaryCleanedAt",Instant.now()));
+            } catch(ApiException error) {
+                // Leave the row eligible for a later retry if MinIO is unavailable.
+            }
+        }
+    }
     private Map<String,Object> readable(Caller caller,UUID id) {
         var d=store.row("document",id);Context c=context(d);
         require(!"RESTRICTED".equals(d.get("classification"))&&remote.allowed(caller,c.projectId()!=null?"PROJECT_READ":"PROPOSAL_READ",c.projectId()!=null?"PROJECT":"PROPOSAL",c.projectId()!=null?c.projectId():c.proposalId()),404,"RESOURCE_NOT_FOUND","The document is absent or not visible.");

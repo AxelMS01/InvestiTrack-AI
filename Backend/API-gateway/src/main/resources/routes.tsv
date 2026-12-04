@@ -93,6 +93,7 @@ document	GET	/api/v1/documents/{documentId}/versions
 document	GET	/api/v1/documents/{documentId}/versions/{versionNumber}
 document	POST	/api/v1/document-uploads
 document	GET	/api/v1/document-uploads/{uploadId}
+document	PUT	/api/v1/document-uploads/{uploadId}/content
 document	POST	/api/v1/document-uploads/{uploadId}/completion
 document	DELETE	/api/v1/document-uploads/{uploadId}
 document	POST	/api/v1/documents/{documentId}/versions

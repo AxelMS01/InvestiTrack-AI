@@ -5,7 +5,7 @@ import re
 import zipfile
 from xml.etree import ElementTree
 
-MAX_INPUT = 50 * 1024 * 1024
+MAX_INPUT = 50000000
 MAX_EXPANDED = 100 * 1024 * 1024
 MAX_TEXT = 12 * 1024 * 1024
 SEGMENT_CHARS = 3000  # at most 12,000 bytes in UTF-8
@@ -41,8 +41,11 @@ def extract(data, kind):
             if total > MAX_TEXT:
                 raise ExtractionError("TEXT_TOO_LARGE")
             for start in range(0, len(content), SEGMENT_CHARS):
+                chunk = content[start:start + SEGMENT_CHARS]
+                if not chunk.strip():
+                    continue
                 segments.append({"position": len(segments), **location,
-                                 "text": content[start:start + SEGMENT_CHARS]})
+                                 "text": chunk})
         if not segments:
             raise ExtractionError("EMPTY_TEXT")
         return segments
@@ -63,8 +66,8 @@ def docx_text(data):
         info = archive.getinfo("word/document.xml")
         if info.file_size > MAX_TEXT * 4:
             raise ExtractionError("EXPANDED_SIZE")
-        xml = archive.read(info)
-        if re.search(br"<!\s*(DOCTYPE|ENTITY)", xml, re.IGNORECASE):
+        xml = archive.read(info).decode("utf-8-sig")
+        if re.search(r"<!\s*(DOCTYPE|ENTITY)", xml, re.IGNORECASE):
             raise ExtractionError("UNSAFE_XML")
         root = ElementTree.fromstring(xml)
         paragraphs = []

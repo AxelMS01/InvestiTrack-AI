@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 import java.time.*;
+import java.io.ByteArrayInputStream;
 import java.util.*;
 import static com.example.documentservice.infrastructure.DocumentStore.map;
 import static org.assertj.core.api.Assertions.*;
@@ -55,7 +56,6 @@ class DocumentServiceApplicationTests {
         when(remote.caller(any())).thenReturn(owner);when(remote.delegated(any())).thenReturn(owner);
         when(remote.allowed(any(),anyString(),anyString(),any())).thenReturn(true);
         when(remote.filter(any(),anyList())).thenAnswer(i->{List<Map<String,Object>> rows=i.getArgument(1);var ids=new HashSet<UUID>();rows.forEach(r->ids.add((UUID)r.get("id")));return ids;});
-        when(storage.uploadUrl(anyString())).thenAnswer(i->"https://storage.test/put/"+i.getArgument(0));
         when(storage.downloadUrl(anyString(),anyString())).thenReturn("https://storage.test/download");
         when(storage.read(anyString(),anyLong())).thenAnswer(i->{byte[] b=objects.get(i.getArgument(0));if(b==null)throw ApiException.unavailable();return b.clone();});
         doAnswer(i->{objects.put(i.getArgument(0),((byte[])i.getArgument(1)).clone());return null;}).when(storage).write(anyString(),any(),anyString());
@@ -67,6 +67,84 @@ class DocumentServiceApplicationTests {
     String etag(UUID id){return "\""+store.row("document",id).get("version")+"\"";}
     RequestPostProcessor asUser(){return jwt().jwt(j->j.subject("oidc-subject").audience(List.of("research-platform-api")));}
     RequestPostProcessor workload(String client,String scope){return jwt().jwt(j->j.subject(client).audience(List.of("document-service")).claim("client_id",client)).authorities(new SimpleGrantedAuthority("SCOPE_"+scope));}
+    @Test void controlledUploadEnforcesDeclaredSizeOwnershipAndSingleUse() {
+        UUID session=(UUID)documents.initialize(owner,null,input,null,null).get("uploadId");
+        assertThatThrownBy(()->documents.receive(other,session,new ByteArrayInputStream(pdf),pdf.length)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(pdf),pdf.length+1)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(Arrays.copyOf(pdf,pdf.length+1)),-1)).isInstanceOf(ApiException.class);
+        verify(storage,never()).write(anyString(),any(),anyString());
+        var result=documents.receive(owner,session,new ByteArrayInputStream(pdf),pdf.length);
+        assertThat(result.get("documentId")).isNotNull();
+        assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(pdf),pdf.length)).isInstanceOf(ApiException.class);
+        verify(storage,times(1)).write(anyString(),any(),anyString());
+    }
+    @Test void controlledUploadAcceptsExactlyFiftyMillionBytesAndRejectsLargerDeclaration() {
+        byte[] maximum=new byte[50_000_000];System.arraycopy(pdf,0,maximum,0,pdf.length);
+        var large=new Upload("limit.pdf","application/pdf",maximum.length,FileRules.sha256(maximum),"OTHER",Classification.INTERNAL,context);
+        var tooLarge=new Upload("limit.pdf","application/pdf",50_000_001,large.sha256(),"OTHER",Classification.INTERNAL,context);
+        assertThatThrownBy(()->documents.initialize(owner,null,tooLarge,null,null)).isInstanceOf(IllegalArgumentException.class);
+        UUID session=(UUID)documents.initialize(owner,null,large,null,null).get("uploadId");
+        doNothing().when(storage).write(anyString(),any(),anyString());
+        assertThat(documents.receive(owner,session,new ByteArrayInputStream(maximum),maximum.length).get("documentId")).isNotNull();
+    }
+    @Test void controlledUploadAcceptsOneByteBelowLimit() {
+        byte[] below=new byte[49_999_999];System.arraycopy(pdf,0,below,0,pdf.length);
+        var upload=new Upload("below.pdf","application/pdf",below.length,FileRules.sha256(below),"OTHER",Classification.INTERNAL,context);
+        UUID session=(UUID)documents.initialize(owner,null,upload,null,null).get("uploadId");
+        doNothing().when(storage).write(anyString(),any(),anyString());
+        assertThat(documents.receive(owner,session,new ByteArrayInputStream(below),below.length).get("documentId")).isNotNull();
+    }
+    @Test void controlledUploadEndpointRequiresAuthenticationAndRejectsReplay() throws Exception {
+        UUID session=(UUID)documents.initialize(owner,null,input,null,null).get("uploadId");
+        String path="/api/v1/document-uploads/"+session+"/content";
+        mvc.perform(put(path).contentType("application/octet-stream").content(pdf)).andExpect(status().isUnauthorized());
+        mvc.perform(put(path).with(asUser()).contentType("application/octet-stream").content(pdf)).andExpect(status().isAccepted());
+        mvc.perform(put(path).with(asUser()).contentType("application/octet-stream").content(pdf)).andExpect(status().isConflict());
+    }
+    @Test void pendingUploadCountIsBounded() {
+        for(int i=0;i<5;i++)documents.initialize(owner,null,input,null,null);
+        assertThatThrownBy(()->documents.initialize(owner,null,input,null,null)).isInstanceOf(ApiException.class).extracting("status").isEqualTo(429);
+    }
+    @Test void expiredTemporaryObjectsAreCleanedAndFailuresAreRetried() {
+        UUID expired=initialized(), active=initialized();
+        store.update("upload_session",expired,map("expiresAt",Instant.now().minusSeconds(120)));
+        doThrow(ApiException.unavailable()).doNothing().when(storage).removeTemporary("uploads/"+expired);
+        documents.expireUploads();
+        assertThat(store.row("upload_session",expired).get("temporaryCleanedAt")).isNull();
+        verify(storage,never()).removeTemporary("uploads/"+active);
+        documents.expireUploads();
+        assertThat(store.row("upload_session",expired).get("temporaryCleanedAt")).isNotNull();
+        verify(storage,times(2)).removeTemporary("uploads/"+expired);
+        verify(storage).removeTemporary("documents/controlled/"+expired);
+    }
+    @Test void cleanupNeverDeletesCommittedDocumentBytes() {
+        UUID session=(UUID)documents.initialize(owner,null,input,null,null).get("uploadId");
+        UUID document=(UUID)documents.receive(owner,session,new ByteArrayInputStream(pdf),pdf.length).get("documentId");
+        String key=documents.version(document,1).get("storageKey").toString();
+        store.update("upload_session",session,map("expiresAt",Instant.now().minusSeconds(120)));
+        documents.expireUploads();
+        verify(storage).removeTemporary("uploads/"+session);
+        verify(storage,never()).removeTemporary(key);
+        assertThat(objects.get(key)).isEqualTo(pdf);
+    }
+    @Test @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="DOCUMENT_TEST_MINIO_ENDPOINT",matches=".+")
+    void controlledUploadStoresOnlyValidatedBytesInRealMinio() throws Exception {
+        String endpoint=System.getenv("DOCUMENT_TEST_MINIO_ENDPOINT"), bucket="upload-test-"+UUID.randomUUID();
+        var client=io.minio.MinioClient.builder().endpoint(endpoint).credentials("syntheticadmin","synthetic-password-only").region("us-east-1").build();
+        client.makeBucket(io.minio.MakeBucketArgs.builder().bucket(bucket).build());
+        var actual=new ObjectStorage(endpoint,endpoint,"syntheticadmin","synthetic-password-only",bucket,"us-east-1");
+        doAnswer(i->{actual.write(i.getArgument(0),i.getArgument(1),i.getArgument(2));return null;}).when(storage).write(anyString(),any(),anyString());
+        byte[] bytes=new byte[50_000_000];System.arraycopy(pdf,0,bytes,0,pdf.length);
+        var item=new Upload("limit.pdf","application/pdf",bytes.length,FileRules.sha256(bytes),"OTHER",Classification.INTERNAL,context);
+        UUID session=(UUID)documents.initialize(owner,null,item,null,null).get("uploadId");
+        assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(bytes),bytes.length+1)).isInstanceOf(ApiException.class);
+        assertThat(client.listObjects(io.minio.ListObjectsArgs.builder().bucket(bucket).recursive(true).build()).iterator().hasNext()).isFalse();
+        UUID document=(UUID)documents.receive(owner,session,new ByteArrayInputStream(bytes),bytes.length).get("documentId");
+        String key=documents.version(document,1).get("storageKey").toString();
+        assertThat(client.statObject(io.minio.StatObjectArgs.builder().bucket(bucket).object(key).build()).size()).isEqualTo(50_000_000L);
+        assertThat(FileRules.sha256(actual.read(key,50_000_000L))).isEqualTo(item.sha256());
+        assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(bytes),bytes.length)).isInstanceOf(ApiException.class);
+    }
     @Test void uploadedBytesAreFrozenAndQuarantinedUntilClean(){
         UUID session=initialized();UUID id=(UUID)documents.complete(owner,session).get("documentId");var version=documents.version(id,1);
         assertThat(version.get("storageKey")).isNotEqualTo("uploads/"+session);objects.put("uploads/"+session,"malicious replacement".getBytes());
@@ -94,6 +172,17 @@ class DocumentServiceApplicationTests {
     }
     @Test void infectedAndErroredScansNeverEnableDownloads(){
         for(ScanResult result:List.of(ScanResult.INFECTED,ScanResult.ERROR)){UUID id=uploaded();processing.scan(id,scanInput(id,result));assertThatThrownBy(()->documents.download(owner,id,null)).isInstanceOf(ApiException.class);assertThat(store.row("document",id).get("status")).isIn("QUARANTINED","REJECTED");}
+    }
+    @Test void extractorReceivesJobScopedUrlsOnlyForCurrentCleanVersion(){
+        UUID id=clean();var version=documents.version(id,1);
+        UUID job=(UUID)store.one("select id from document_processing_job where document_version_id=:id and job_type='TEXT_EXTRACTION'",map("id",version.get("id"))).orElseThrow().get("id");
+        when(storage.workerUrl(anyString())).thenReturn("http://minio:9000/committed");
+        when(storage.workerUploadUrl("extractions/"+job+".json")).thenReturn("http://minio:9000/result");
+        assertThat(processing.workerContent(id,job,"text-extractor"))
+            .containsEntry("contentType","application/pdf").containsEntry("contentRef","extractions/"+job+".json")
+            .containsEntry("contentUploadUrl","http://minio:9000/result");
+        documents.delete(owner,id,etag(id));
+        assertThatThrownBy(()->processing.workerContent(id,job,"text-extractor")).isInstanceOf(ApiException.class);
     }
     @Test void uploadsArePrivateCancellableExpiringAndIdempotent(){
         var a=documents.initialize(owner,null,input,"request-1",null);assertThat(documents.initialize(owner,null,input,"request-1",null)).containsEntry("uploadId",a.get("uploadId").toString());

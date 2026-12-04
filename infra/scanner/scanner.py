@@ -23,7 +23,7 @@ DEAD_EXCHANGE = "document.malware-scan.dead"
 READY = Path("/tmp/scanner-ready")
 DOCUMENT = "http://document-service:8084/internal/v1/documents"
 TOKEN = "http://keycloak:8080/realms/investitrack/protocol/openid-connect/token"
-MAX_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", "52428800"))
+MAX_BYTES = min(int(os.environ.get("MAX_UPLOAD_BYTES", "50000000")), 50000000)
 EVENTS = ("DocumentUploadCompleted", "DocumentVersionCreated")
 
 

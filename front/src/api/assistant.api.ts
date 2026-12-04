@@ -17,6 +17,7 @@ interface AssistantTransport {
 
 const sourceSchema = z.object({
   id: z.string(), documentId: z.string(), title: z.string(), excerpt: z.string(), version: z.number(),
+  page: z.number().nullable().optional(), section: z.string().nullable().optional(),
 });
 const conversationsSchema = z.object({ items: z.array(z.object({ id: z.string(), title: z.string().optional() })) });
 const conversationSchema = z.object({ id: z.string() });

@@ -69,6 +69,19 @@ public class DocumentServiceClient {
                 .retrieve().body(new ParameterizedTypeReference<>() {});
     }
 
+    public Map<String, Object> workerIndexingContent(String documentId, int version, String cursor) {
+        return indexingClient.get().uri(uri -> {
+            uri.path("/internal/v1/documents/{id}/indexing-content").queryParam("documentVersion", version);
+            if (cursor != null) uri.queryParam("cursor", cursor);
+            return uri.build(documentId);
+        }).retrieve().body(new ParameterizedTypeReference<>() {});
+    }
+
+    public void reportIndexing(String documentId, Map<String, Object> result) {
+        indexingClient.post().uri("/internal/v1/documents/{id}/indexing-status", documentId)
+                .body(result).retrieve().toBodilessEntity();
+    }
+
     public Map<String, Object> getIndexingContent(String documentId, int documentVersion, String cursor) {
         CallerToolContext.DocumentAccess expected = CallerToolContext.document(documentId, documentVersion);
         String callerAuthorization = CallerToolContext.authorization();
