@@ -37,6 +37,7 @@ class DocumentServiceApplicationTests {
         else {if(!url.matches(".*[/]([^/?]*test[^/?]*)(\\?.*)?$"))throw new IllegalArgumentException("Use a dedicated database whose name contains test.");p.add("spring.datasource.url",()->url);p.add("spring.datasource.username",()->System.getenv().getOrDefault("DOCUMENT_TEST_DATABASE_USERNAME","document_test"));p.add("spring.datasource.password",()->System.getenv().getOrDefault("DOCUMENT_TEST_DATABASE_PASSWORD",""));}
     }
     @Autowired MockMvc mvc;
+    @MockitoBean JwtDecoder jwtDecoder;
     @Autowired Documents documents;
     @Autowired Processing processing;
     @Autowired DocumentStore store;
@@ -129,7 +130,7 @@ class DocumentServiceApplicationTests {
         assertThatThrownBy(()->documents.associate(owner,a,new Association(new Context(null,UUID.randomUUID(),null,null),"EVIDENCE"),etag(a),null)).isInstanceOf(ApiException.class);
         assertThat(documents.list(owner,Map.of("uploadedBy",other.id().toString())).get("items")).isEqualTo(List.of());
     }
-    @Test void extractionAndIndexingAreIntegrityCheckedPaginatedAndRevalidated(){
+    @Test void extractionAndIndexingAreIntegrityCheckedPaginatedAndRevalidated() throws Exception {
         UUID id=clean();var version=documents.version(id,1);var job=store.one("select id from document_processing_job where document_version_id=:id and job_type='TEXT_EXTRACTION'",map("id",version.get("id"))).orElseThrow();UUID jobId=(UUID)job.get("id");
         var segments=new ArrayList<Map<String,Object>>();for(int i=0;i<101;i++)segments.add(map("position",i,"page",1,"text","Research evidence "+i));
         byte[] bytes=json.writeValueAsBytes(segments);String ref="extractions/"+jobId+".json";objects.put(ref,bytes);
@@ -138,6 +139,27 @@ class DocumentServiceApplicationTests {
         var first=processing.content(id,1,null);assertThat((List<?>)first.get("segments")).hasSize(100);assertThat((List<?>)processing.content(id,1,first.get("nextCursor").toString()).get("segments")).hasSize(1);
         UUID extractionId=(UUID)first.get("extractionId");var indexed=new Indexing(1,extractionId,"index-v1",IndexStatus.INDEXED,Instant.now(),null);processing.index(id,indexed);processing.index(id,indexed);
         long access=Documents.access(store.row("document",id));assertThat(processing.source(owner,id,new Source(owner.id(),1,access)).get("allowed")).isEqualTo(true);
+        var ownerToken=Jwt.withTokenValue("owner").header("alg","none").subject("synthetic-owner")
+            .audience(List.of("research-platform-api")).build();
+        var otherToken=Jwt.withTokenValue("other").header("alg","none").subject("synthetic-other")
+            .audience(List.of("research-platform-api")).build();
+        when(jwtDecoder.decode("owner")).thenReturn(ownerToken);when(jwtDecoder.decode("other")).thenReturn(otherToken);
+        when(remote.caller(ownerToken)).thenReturn(owner);when(remote.caller(otherToken)).thenReturn(other);
+        when(remote.allowed(eq(other),eq("AI_SOURCE_READ"),anyString(),any())).thenReturn(false);
+        var ownerDelegated=jwt().jwt(j->j.subject("synthetic-owner").audience(List.of("document-service"))
+            .claim("client_id","ai-service")).authorities(new SimpleGrantedAuthority("SCOPE_document:source"));
+        var otherDelegated=jwt().jwt(j->j.subject("synthetic-other").audience(List.of("document-service"))
+            .claim("client_id","ai-service")).authorities(new SimpleGrantedAuthority("SCOPE_document:source"));
+        String sourceUri="/internal/v1/documents/"+id+"/source-validation";
+        mvc.perform(post(sourceUri).with(ownerDelegated).header("X-Delegated-Authorization","Bearer owner")
+            .contentType("application/json").content(json.writeValueAsString(new Source(owner.id(),1,access))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
+        mvc.perform(post(sourceUri).with(otherDelegated).header("X-Delegated-Authorization","Bearer other")
+            .contentType("application/json").content(json.writeValueAsString(new Source(other.id(),1,access))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(false));
+        mvc.perform(post(sourceUri).with(otherDelegated).header("X-Delegated-Authorization","Bearer owner")
+            .contentType("application/json").content(json.writeValueAsString(new Source(owner.id(),1,access))))
+            .andExpect(status().isForbidden());
         when(remote.allowed(any(),eq("AI_SOURCE_READ"),anyString(),any())).thenReturn(false);assertThat(processing.source(owner,id,new Source(owner.id(),1,access)).get("allowed")).isEqualTo(false);
         assertThatThrownBy(()->processing.source(owner,id,new Source(other.id(),1,access))).isInstanceOf(ApiException.class);
         documents.patch(owner,id,new Patch(null,Classification.INTERNAL),etag(id));assertThat(processing.source(owner,id,new Source(owner.id(),1,access)).get("allowed")).isEqualTo(false);

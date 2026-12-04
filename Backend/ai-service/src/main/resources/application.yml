@@ -44,6 +44,8 @@ ai:
 
 # Service URLs — resolved to container hostnames in Docker Compose
 services:
+  identity:
+    url: ${IDENTITY_SERVICE_URL:http://identity-service:8081}
   project:
     url: ${PROJECT_SERVICE_URL:http://project-service:8083}
   proposal:

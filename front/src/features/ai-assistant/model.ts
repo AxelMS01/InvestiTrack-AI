@@ -25,6 +25,7 @@ export interface AssistantSource {
 }
 export interface AssistantAnswer {
   id: string;
+  conversationId?: string;
   question: string;
   text: string;
   createdAt: string;

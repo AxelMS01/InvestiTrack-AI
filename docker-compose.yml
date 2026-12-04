@@ -388,6 +388,7 @@ services:
       PROJECT_SERVICE_URL: http://project-service:8083
       PROPOSAL_SERVICE_URL: http://proposal-service:8082
       REPORT_SERVICE_URL: http://report-service:8085
+      IDENTITY_SERVICE_URL: http://identity-service:8081
     depends_on:
       postgres: {condition: service_healthy}
       keycloak: {condition: service_healthy}

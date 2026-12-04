@@ -29,6 +29,7 @@ def new_state():
         "client_defaults": {},
         "client_optionals": {},
         "mappers": {},
+        "scope_mappers": {},
     }
 
 
@@ -68,6 +69,14 @@ def fake_request(state, writes):
                 state["scopes"].append(scope)
                 return None
             return copy.deepcopy(state["scopes"])
+        if route.startswith(root + "/client-scopes/") and "/protocol-mappers/models" in route:
+            scope_id = route.split("/client-scopes/")[1].split("/")[0]
+            mappers = state["scope_mappers"].setdefault(scope_id, [])
+            if method == "POST":
+                writes.append(route)
+                mappers.append(dict(copy.deepcopy(body), id="scope-mapper-" + body["name"]))
+                return None
+            return copy.deepcopy(mappers)
         if route.startswith(root + "/client-scopes/") and method == "PUT":
             writes.append(route)
             scope_id = route.rsplit("/", 1)[1]
@@ -85,6 +94,10 @@ def fake_request(state, writes):
                     writes.append(route)
                     scope_id = route.rsplit("/", 1)[1]
                     state[key]["ai-client-id"].append(scope_id)
+                    return None
+                if method == "DELETE" and "/" in suffix:
+                    writes.append(route)
+                    state[key]["ai-client-id"].remove(route.rsplit("/", 1)[1])
                     return None
                 scope_ids = state[key]["ai-client-id"]
                 return [copy.deepcopy(scope) for scope in state["scopes"] if scope["id"] in scope_ids]
@@ -104,6 +117,23 @@ def fake_request(state, writes):
                         state["mappers"]["ai-client-id"][index] = copy.deepcopy(body)
                         return None
                 raise AssertionError("unknown protocol mapper")
+            if suffix.startswith("protocol-mappers/models/") and method == "DELETE":
+                writes.append(route)
+                mapper_id = suffix.rsplit("/", 1)[1]
+                state["mappers"]["ai-client-id"] = [m for m in state["mappers"]["ai-client-id"] if m["id"] != mapper_id]
+                return None
+        if route == root + "/clients/ai-client-id" and method == "PUT":
+            writes.append(route)
+            index = next(i for i, client in enumerate(state["clients"]) if client["id"] == "ai-client-id")
+            state["clients"][index] = copy.deepcopy(body)
+            return None
+        if route.startswith(root + "/clients/browser-id/protocol-mappers/models"):
+            mappers = state["mappers"].setdefault("browser-id", [])
+            if method == "POST":
+                writes.append(route)
+                mappers.append(dict(copy.deepcopy(body), id="browser-ai-audience"))
+                return None
+            return copy.deepcopy(mappers)
         if route == root + "/clients/browser-id" and method == "PUT":
             writes.append(route)
             client = next(client for client in state["clients"] if client["id"] == "browser-id")
@@ -116,6 +146,34 @@ def fake_request(state, writes):
 
 
 class RealmUpdateTests(unittest.TestCase):
+    def test_existing_ai_client_migrates_workload_subject_without_overwriting_other_clients(self):
+        state = new_state()
+        state["clients"].append({"id": "ai-client-id", "clientId": "ai-service", "enabled": True,
+                                 "publicClient": False, "serviceAccountsEnabled": True})
+        state["scopes"] = [
+            {"id": "scope-document-index", "name": "document:index", "protocol": "openid-connect",
+             "attributes": {"include.in.token.scope": "true"}},
+            {"id": "scope-document-source", "name": "document:source", "protocol": "openid-connect",
+             "attributes": {"include.in.token.scope": "true"}},
+        ]
+        state["client_defaults"]["ai-client-id"] = ["scope-document-index"]
+        state["client_optionals"]["ai-client-id"] = ["scope-document-source"]
+        state["mappers"]["ai-client-id"] = [
+            {"id": "old-sub", "name": "sub", "protocolMapper": "oidc-hardcoded-claim-mapper",
+             "config": {"claim.name": "sub", "claim.value": "ai-service"}}
+        ]
+        writes = []
+        with patch.object(module, "request", side_effect=fake_request(state, writes)):
+            module.ensure_ai_service_client("/admin/realms/investitrack", "test-token", "test-secret")
+            after_first = copy.deepcopy(state)
+            module.ensure_ai_service_client("/admin/realms/investitrack", "test-token", "test-secret")
+        self.assertEqual(state, after_first)
+        self.assertEqual(state["client_defaults"]["ai-client-id"], [])
+        self.assertEqual(set(state["client_optionals"]["ai-client-id"]),
+                         {"scope-document-index", "scope-document-source", "scope-ai-workload"})
+        self.assertFalse(any(mapper["name"] == "sub" for mapper in state["mappers"]["ai-client-id"]))
+        self.assertEqual(state["scope_mappers"]["scope-ai-workload"][0]["config"]["claim.value"], "ai-service")
+
     def test_import_realm_defines_ai_client_and_document_scopes(self):
         realm_path = Path(__file__).parents[1] / "keycloak" / "investitrack-realm.json"
         realm = json.loads(realm_path.read_text(encoding="utf-8"))
@@ -125,10 +183,11 @@ class RealmUpdateTests(unittest.TestCase):
 
         self.assertFalse(client["publicClient"])
         self.assertTrue(client["serviceAccountsEnabled"])
-        self.assertEqual(client["defaultClientScopes"], ["document:index"])
-        self.assertEqual(client["optionalClientScopes"], ["document:source"])
-        self.assertTrue({"document:index", "document:source"} <= scopes)
-        self.assertEqual(mappers["sub"]["claim.value"], "ai-service")
+        self.assertNotIn("document:index", client["defaultClientScopes"])
+        self.assertTrue({"document:index", "document:source", "ai:workload"} <= set(client["optionalClientScopes"]))
+        self.assertTrue({"document:index", "document:source", "ai:workload"} <= scopes)
+        self.assertNotIn("sub", mappers)
+        self.assertEqual(client["attributes"]["standard.token.exchange.enabled"], "true")
         self.assertEqual(mappers["client_id"]["claim.value"], "ai-service")
         self.assertEqual(mappers["document-service"]["included.custom.audience"], "document-service")
 
@@ -163,17 +222,18 @@ class RealmUpdateTests(unittest.TestCase):
         ai = next(client for client in state["clients"] if client["clientId"] == "ai-service")
         self.assertFalse(ai["publicClient"])
         self.assertTrue(ai["serviceAccountsEnabled"])
-        self.assertEqual(len(state["client_defaults"][ai["id"]]), 1)
-        self.assertEqual(len(state["client_optionals"][ai["id"]]), 1)
+        self.assertEqual(len(state["client_defaults"][ai["id"]]), 0)
+        self.assertEqual(len(state["client_optionals"][ai["id"]]), 3)
         mapper_claims = {mapper["name"]: mapper["config"] for mapper in state["mappers"][ai["id"]]}
-        self.assertEqual(mapper_claims["sub"]["claim.value"], "ai-service")
+        self.assertNotIn("sub", mapper_claims)
+        self.assertEqual(ai["attributes"]["standard.token.exchange.enabled"], "true")
         self.assertEqual(mapper_claims["client_id"]["claim.value"], "ai-service")
         self.assertEqual(mapper_claims["document-service"]["included.custom.audience"], "document-service")
         ai_writes_after_second = [path for path in writes
                                   if "ai-client-id" in path or path == "/admin/realms/investitrack/clients"
                                   or path.endswith("/client-scopes")]
         self.assertEqual(ai_writes_after_second, ai_writes_after_first)
-        self.assertNotIn("/admin/realms/investitrack/clients/ai-client-id", writes)
+        self.assertEqual(len(state["scope_mappers"]["scope-ai-workload"]), 1)
 
     def test_wildcard_prevents_any_write(self):
         state = new_state()

@@ -5,12 +5,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 
 public final class CallerToolContext {
     public static final String AUTHORIZATION = "callerAuthorization";
     public static final String SUBJECT_ID = "callerSubjectId";
     public static final String AUTHORIZED_DOCUMENTS = "authorizedDocuments";
+    public static final String RETRIEVED_DOCUMENTS = "retrievedDocuments";
 
     private static final ThreadLocal<Map<String, Object>> CURRENT = new ThreadLocal<>();
 
@@ -58,6 +60,13 @@ public final class CallerToolContext {
             throw forbidden();
         }
         return new DocumentAccess(currentVersion.intValue(), accessVersion.longValue());
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void markRetrieved(String id) {
+        Object value = context().get(RETRIEVED_DOCUMENTS);
+        if (!(value instanceof Set<?>)) throw new IllegalStateException("Retrieved sources are unavailable.");
+        ((Set<String>) value).add(id);
     }
 
     private static Map<String, Object> context() {

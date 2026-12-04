@@ -14,11 +14,19 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class DocumentServiceClientTests {
+    @Test
+    void acceptsMatchingNumericVersionsAndRejectsStaleAccess() {
+        Map<String, Object> metadata = Map.of("status", "AVAILABLE", "documentVersion", 2, "accessVersion", 4);
+        assertDoesNotThrow(() -> DocumentServiceClient.requireCurrent(metadata, 2, 4L));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> DocumentServiceClient.requireCurrent(metadata, 2, 5L));
+    }
     @AfterEach
     void clearRequestContext() {
         RequestContextHolder.resetRequestAttributes();

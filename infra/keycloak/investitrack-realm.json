@@ -77,6 +77,15 @@
             "id.token.claim": "false",
             "userinfo.token.claim": "true"
           }
+        },
+        {
+          "name": "ai-service-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "ai-service",
+            "access.token.claim": "true"
+          }
         }
       ]
     },
@@ -378,24 +387,13 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "fullScopeAllowed": false,
-      "defaultClientScopes": [
-        "document:index"
-      ],
+      "defaultClientScopes": [],
       "optionalClientScopes": [
-        "document:source"
+        "document:source",
+        "document:index",
+        "ai:workload"
       ],
       "protocolMappers": [
-        {
-          "name": "sub",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-hardcoded-claim-mapper",
-          "config": {
-            "claim.name": "sub",
-            "claim.value": "ai-service",
-            "jsonType.label": "String",
-            "access.token.claim": "true"
-          }
-        },
         {
           "name": "client_id",
           "protocol": "openid-connect",
@@ -416,7 +414,10 @@
             "access.token.claim": "true"
           }
         }
-      ]
+      ],
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      }
     },
     {
       "clientId": "reporting-service",
@@ -498,26 +499,41 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "defaultClientScopes": ["identity:status"],
+      "defaultClientScopes": [
+        "identity:status"
+      ],
       "optionalClientScopes": [],
       "protocolMappers": [
         {
           "name": "sub",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-hardcoded-claim-mapper",
-          "config": { "claim.name": "sub", "claim.value": "audit-service", "jsonType.label": "String", "access.token.claim": "true" }
+          "config": {
+            "claim.name": "sub",
+            "claim.value": "audit-service",
+            "jsonType.label": "String",
+            "access.token.claim": "true"
+          }
         },
         {
           "name": "client_id",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-hardcoded-claim-mapper",
-          "config": { "claim.name": "client_id", "claim.value": "audit-service", "jsonType.label": "String", "access.token.claim": "true" }
+          "config": {
+            "claim.name": "client_id",
+            "claim.value": "audit-service",
+            "jsonType.label": "String",
+            "access.token.claim": "true"
+          }
         },
         {
           "name": "identity-service",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.custom.audience": "identity-service", "access.token.claim": "true" }
+          "config": {
+            "included.custom.audience": "identity-service",
+            "access.token.claim": "true"
+          }
         }
       ]
     },
@@ -683,6 +699,26 @@
       "attributes": {
         "include.in.token.scope": "true"
       }
+    },
+    {
+      "name": "ai:workload",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "ai-workload-sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": {
+            "claim.name": "sub",
+            "claim.value": "ai-service",
+            "jsonType.label": "String",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [

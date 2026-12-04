@@ -9,7 +9,7 @@ export function AssistantHistoryPage() {
       <PageHeading
         eyebrow="Asistente IA · Conversaciones"
         title="Historial del asistente"
-        description="Consultas del perfil activo. El historial de demostración permanece solo durante esta sesión del navegador."
+        description="Consultas del perfil activo."
         action={
           <Link to="/asistente" className="btn-primary">
             Volver al chat

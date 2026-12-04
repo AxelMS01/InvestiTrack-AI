@@ -56,7 +56,7 @@ public class DocumentServiceTokenProvider {
         }
         Map<String, Object> response = token(Map.of(
                 "grant_type", "client_credentials",
-                "scope", indexScope));
+                "scope", indexScope + " ai:workload"));
         indexingToken = cached(response);
         return indexingToken.value();
     }

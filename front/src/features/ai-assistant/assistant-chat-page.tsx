@@ -9,16 +9,22 @@ import { useAuth } from '../auth/auth-context';
 import { can } from '../auth/model';
 import { useProposals } from '../../api/proposals.queries';
 import { useProjects } from '../../api/projects.queries';
-import { useAskAssistant, useAssistantHistory } from '../../api/assistant.queries';
+import { useAskAssistant, useAssistantHistory, useAssistantConversations } from '../../api/assistant.queries';
 import { chatInputSchema, type ChatInput } from './model';
 import { SourceCards } from './source-cards';
+import { assistantApi } from '../../api/assistant.api';
 
 export function AssistantChatPage() {
   const { user, simulatorEnabled } = useAuth();
   const projects = useProjects(Boolean(user && can(user, 'project:read')));
   const proposals = useProposals(Boolean(user && can(user, 'proposal:read')));
   const [scope, setScope] = useState('');
-  const history = useAssistantHistory();
+  const [conversationId, setConversationId] = useState('');
+  const conversations = useAssistantConversations();
+  const history = useAssistantHistory(
+    simulatorEnabled ? undefined : (conversationId || conversations.list.data?.[0]?.id),
+    simulatorEnabled || !conversations.list.isPending,
+  );
   const ask = useAskAssistant();
   const {
     register,
@@ -29,14 +35,6 @@ export function AssistantChatPage() {
     resolver: zodResolver(chatInputSchema),
     defaultValues: { prompt: '', projectId: '' },
   });
-  if (!simulatorEnabled)
-    return (
-      <PageHeading
-        eyebrow="Asistente IA"
-        title="Simulación no disponible"
-        description="Activa el entorno de demostración para probar el asistente institucional."
-      />
-    );
   return (
     <>
       <PageHeading
@@ -49,10 +47,23 @@ export function AssistantChatPage() {
           </Link>
         }
       />
-      <div className="mb-6 rounded-xl border border-accent/20 bg-sage/60 p-4 text-xs leading-6">
+      {simulatorEnabled && <div className="mb-6 rounded-xl border border-accent/20 bg-sage/60 p-4 text-xs leading-6">
         <strong>Simulación con permisos activos.</strong> Resume registros de investigación
         autorizados y muestra archivos asociados.
-      </div>
+      </div>}
+      {!simulatorEnabled && <div className="mb-4 flex flex-wrap items-center gap-3">
+        <label htmlFor="assistant-conversation" className="field-label">Conversación activa</label>
+        <select id="assistant-conversation" className="input" value={conversationId}
+          onChange={(event) => { setConversationId(event.target.value); assistantApi.selectConversation(event.target.value); }}>
+          <option value="">Todas las conversaciones</option>
+          {conversations.list.data?.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+        </select>
+        <Button type="button" disabled={conversations.create.isPending}
+          onClick={() => conversations.create.mutate(undefined, { onSuccess: (id) => setConversationId(id) })}>Nueva conversación</Button>
+        {(conversations.create.error || conversations.list.error) && <p role="alert" className="field-error">
+          {(conversations.create.error || conversations.list.error)?.message}
+        </p>}
+      </div>}
       <section className="panel p-5 sm:p-7">
         <div
           role="log"
@@ -73,7 +84,7 @@ export function AssistantChatPage() {
               </p>
             </div>
           ) : (
-            [...history.data].reverse().map((answer) => (
+            [...history.data].reverse().filter((answer) => !conversationId || answer.conversationId === conversationId).map((answer) => (
               <article key={answer.id} className="space-y-4 border-b border-line pb-6">
                 <p className="ml-auto max-w-xl rounded-xl bg-sage p-4 text-sm">
                   <strong className="mb-1 block text-xs">Tú</strong>
@@ -81,7 +92,7 @@ export function AssistantChatPage() {
                 </p>
                 <div className="max-w-3xl">
                   <p className="mb-2 text-xs font-semibold text-accent">
-                    InvescticTrack IA · simulación
+                    InvestiTrack IA{simulatorEnabled ? ' · simulación' : ''}
                   </p>
                   <p className="whitespace-pre-wrap break-words text-sm leading-7">{answer.text}</p>
                   <div className="mt-5">

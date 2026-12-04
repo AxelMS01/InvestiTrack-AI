@@ -25,7 +25,7 @@ class DocumentServiceTokenProviderTests {
         server.expect(requestTo(tokenUri))
                 .andExpect(content().formDataContains(Map.of(
                         "grant_type", "client_credentials",
-                        "scope", "document:index")))
+                        "scope", "document:index ai:workload")))
                 .andRespond(withSuccess(
                         "{\"access_token\":\"index-token\",\"expires_in\":300}",
                         MediaType.APPLICATION_JSON));

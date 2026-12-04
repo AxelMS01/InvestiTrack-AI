@@ -523,7 +523,6 @@ export const protectedRoutes: RouteObject[] = [
               Component: (await import('../features/ai-assistant/assistant-chat-page'))
                 .AssistantChatPage,
             }),
-            true,
           ),
           guarded(
             'asistente/historial',
@@ -532,7 +531,6 @@ export const protectedRoutes: RouteObject[] = [
               Component: (await import('../features/ai-assistant/assistant-history-page'))
                 .AssistantHistoryPage,
             }),
-            true,
           ),
           guarded(
             'asistente/respuestas/:id/fuentes',
@@ -541,7 +539,6 @@ export const protectedRoutes: RouteObject[] = [
               Component: (await import('../features/ai-assistant/assistant-sources-page'))
                 .AssistantSourcesPage,
             }),
-            true,
           ),
           { path: 'sin-acceso', element: <ForbiddenPage /> },
           { path: '*', element: <NotFoundPage /> },
