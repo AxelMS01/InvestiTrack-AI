@@ -2,6 +2,8 @@
 
 **Estado: implementación parcial; criterio de aceptación integral no demostrado. No desplegar todavía.** El worktree `feature/rag-pipeline` incluye la revisión `df411c8` de CODEX B mediante el merge preexistente `8f021f3`; se consultó `origin/deploy/azure` y no se hizo otro merge. No se hizo push ni despliegue en esta continuación.
 
+Los commits de implementación son `6ba28c9` (extracción inicial y TXT) y `04ef798` (consumidores, búsqueda léxica, referencias y pruebas). El historial de la rama identifica además el commit de actualización de este informe.
+
 ## Implementación
 
 - `DocumentScanPassed` se consume en `document.text-extraction`. El procesador obtiene la versión limpia y vigente mediante el contrato interno de Document Service, verifica SHA-256, extrae PDF, DOCX o TXT y escribe segmentos JSON en MinIO mediante una URL firmada, limitada al resultado de ese trabajo. Notifica al servicio y confirma RabbitMQ después de una respuesta satisfactoria. Los errores permanentes se notifican como `FAILED`; los errores transitorios se reintentan hasta tres veces y pasan a `document.text-extraction.failed`. Una entrega posterior a un callback confirmado reconoce el trabajo completado.
