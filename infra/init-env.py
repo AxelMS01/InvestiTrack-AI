@@ -17,19 +17,28 @@ try:
               opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
         for line in template.splitlines():
             if line.endswith("=GENERATE_LOCALLY"):
-                line = line.split("=", 1)[0] + "=" + token_urlsafe(32)
+                name = line.split("=", 1)[0]
+                line = name + "=" + ("" if name == "GEMINI_API_KEY" else token_urlsafe(32))
             output.write(line + "\n")
 except FileExistsError:
     path = root / args.output
     lines = path.read_text(encoding="utf-8").splitlines()
     existing = {line.split("=", 1)[0].strip() for line in lines if "=" in line and not line.lstrip().startswith("#")}
-    name = "KEYCLOAK_ADMIN_CLIENT_SECRET"
-    if name not in existing:
+    additions = {
+        "KEYCLOAK_ADMIN_CLIENT_SECRET": token_urlsafe(32),
+        "AI_DB_PASSWORD": token_urlsafe(32),
+        "AI_CLIENT_SECRET": token_urlsafe(32),
+        "GEMINI_API_KEY": "",
+        "GEMINI_MODEL": "gemini-3.5-flash-lite",
+    }
+    missing = {name: value for name, value in additions.items() if name not in existing}
+    if missing:
         with path.open("a", encoding="utf-8") as output:
             if lines and not path.read_bytes().endswith(b"\n"):
                 output.write("\n")
-            output.write(name + "=" + token_urlsafe(32) + "\n")
-        print("Se agregó la credencial independiente; se conservaron los valores existentes.")
+            for name, value in missing.items():
+                output.write(name + "=" + value + "\n")
+        print("Se agregaron las variables faltantes; se conservaron los valores existentes.")
     else:
         print("Se conserva el archivo de entorno existente.")
 else:

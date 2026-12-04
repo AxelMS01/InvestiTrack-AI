@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [API-gateway, identity-service, proposal-service, project-service, document-service, report-service, audit-service]
+        service: [API-gateway, identity-service, proposal-service, project-service, document-service, report-service, audit-service, ai-service]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -57,6 +57,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s infra/azure -p 'test_*.py'
       - run: python3 -m unittest discover -s infra/keycloak -p 'test_*.py'
+      - run: python3 -m unittest discover -s infra -p 'test_init_env.py'
 
   required-check:
     name: investitrack-ci

@@ -18,6 +18,9 @@ services:
   report-service:
     environment:
       OIDC_ISSUER_URI: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}/realms/investitrack
+  ai-service:
+    environment:
+      OIDC_ISSUER_URI: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}/realms/investitrack
   audit-service:
     environment:
       OIDC_ISSUER_URI: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}/realms/investitrack

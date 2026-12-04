@@ -11,7 +11,8 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(deploy.changed_services([
             'docs/readme.md', 'front/src/App.tsx',
             'Backend/API-gateway/src/main/java/Example.java', 'front/src/Other.tsx',
-        ]), ['api-gateway', 'frontend'])
+            'Backend/ai-service/src/main/java/Example.java',
+        ]), ['ai-service', 'api-gateway', 'frontend'])
 
     def test_requires_review_for_migrations_and_infrastructure(self):
         for path in ('docker-compose.yml', 'infra/keycloak/setup.py',
