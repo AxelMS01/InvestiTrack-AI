@@ -19,6 +19,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 import java.time.*;
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.util.*;
 import static com.example.documentservice.infrastructure.DocumentStore.map;
 import static org.assertj.core.api.Assertions.*;
@@ -58,7 +59,9 @@ class DocumentServiceApplicationTests {
         when(remote.filter(any(),anyList())).thenAnswer(i->{List<Map<String,Object>> rows=i.getArgument(1);var ids=new HashSet<UUID>();rows.forEach(r->ids.add((UUID)r.get("id")));return ids;});
         when(storage.downloadUrl(anyString(),anyString())).thenReturn("https://storage.test/download");
         when(storage.read(anyString(),anyLong())).thenAnswer(i->{byte[] b=objects.get(i.getArgument(0));if(b==null)throw ApiException.unavailable();return b.clone();});
+        when(storage.readStream(anyString())).thenAnswer(i->{byte[] b=objects.get(i.getArgument(0));if(b==null)throw ApiException.unavailable();return new ByteArrayInputStream(b);});
         doAnswer(i->{objects.put(i.getArgument(0),((byte[])i.getArgument(1)).clone());return null;}).when(storage).write(anyString(),any(),anyString());
+        doAnswer(i->{objects.put(i.getArgument(0),java.nio.file.Files.readAllBytes(i.getArgument(1)));return null;}).when(storage).writeFile(anyString(),any(),anyLong(),anyString());
     }
     UUID initialized(){var result=documents.initialize(owner,null,input,null,null);UUID id=UUID.fromString(result.get("uploadId").toString());objects.put("uploads/"+id,pdf.clone());return id;}
     UUID uploaded(){return (UUID)documents.complete(owner,initialized()).get("documentId");}
@@ -72,11 +75,11 @@ class DocumentServiceApplicationTests {
         assertThatThrownBy(()->documents.receive(other,session,new ByteArrayInputStream(pdf),pdf.length)).isInstanceOf(ApiException.class);
         assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(pdf),pdf.length+1)).isInstanceOf(ApiException.class);
         assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(Arrays.copyOf(pdf,pdf.length+1)),-1)).isInstanceOf(ApiException.class);
-        verify(storage,never()).write(anyString(),any(),anyString());
+        verify(storage,never()).writeFile(anyString(),any(),anyLong(),anyString());
         var result=documents.receive(owner,session,new ByteArrayInputStream(pdf),pdf.length);
         assertThat(result.get("documentId")).isNotNull();
         assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(pdf),pdf.length)).isInstanceOf(ApiException.class);
-        verify(storage,times(1)).write(anyString(),any(),anyString());
+        verify(storage,times(1)).writeFile(anyString(),any(),anyLong(),anyString());
     }
     @Test void controlledUploadAcceptsExactlyFiftyMillionBytesAndRejectsLargerDeclaration() {
         byte[] maximum=new byte[50_000_000];System.arraycopy(pdf,0,maximum,0,pdf.length);
@@ -84,14 +87,14 @@ class DocumentServiceApplicationTests {
         var tooLarge=new Upload("limit.pdf","application/pdf",50_000_001,large.sha256(),"OTHER",Classification.INTERNAL,context);
         assertThatThrownBy(()->documents.initialize(owner,null,tooLarge,null,null)).isInstanceOf(IllegalArgumentException.class);
         UUID session=(UUID)documents.initialize(owner,null,large,null,null).get("uploadId");
-        doNothing().when(storage).write(anyString(),any(),anyString());
+        doNothing().when(storage).writeFile(anyString(),any(),anyLong(),anyString());
         assertThat(documents.receive(owner,session,new ByteArrayInputStream(maximum),maximum.length).get("documentId")).isNotNull();
     }
     @Test void controlledUploadAcceptsOneByteBelowLimit() {
         byte[] below=new byte[49_999_999];System.arraycopy(pdf,0,below,0,pdf.length);
         var upload=new Upload("below.pdf","application/pdf",below.length,FileRules.sha256(below),"OTHER",Classification.INTERNAL,context);
         UUID session=(UUID)documents.initialize(owner,null,upload,null,null).get("uploadId");
-        doNothing().when(storage).write(anyString(),any(),anyString());
+        doNothing().when(storage).writeFile(anyString(),any(),anyLong(),anyString());
         assertThat(documents.receive(owner,session,new ByteArrayInputStream(below),below.length).get("documentId")).isNotNull();
     }
     @Test void controlledUploadEndpointRequiresAuthenticationAndRejectsReplay() throws Exception {
@@ -133,17 +136,22 @@ class DocumentServiceApplicationTests {
         var client=io.minio.MinioClient.builder().endpoint(endpoint).credentials("syntheticadmin","synthetic-password-only").region("us-east-1").build();
         client.makeBucket(io.minio.MakeBucketArgs.builder().bucket(bucket).build());
         var actual=new ObjectStorage(endpoint,endpoint,"syntheticadmin","synthetic-password-only",bucket,"us-east-1");
-        doAnswer(i->{actual.write(i.getArgument(0),i.getArgument(1),i.getArgument(2));return null;}).when(storage).write(anyString(),any(),anyString());
-        byte[] bytes=new byte[50_000_000];System.arraycopy(pdf,0,bytes,0,pdf.length);
-        var item=new Upload("limit.pdf","application/pdf",bytes.length,FileRules.sha256(bytes),"OTHER",Classification.INTERNAL,context);
+        doAnswer(i->{actual.writeFile(i.getArgument(0),i.getArgument(1),i.getArgument(2),i.getArgument(3));return null;}).when(storage).writeFile(anyString(),any(),anyLong(),anyString());
+        long size=50_000_000L;
+        var digest=java.security.MessageDigest.getInstance("SHA-256");digest.update(pdf);byte[] zeros=new byte[64*1024];
+        for(long remaining=size-pdf.length;remaining>0;){int n=(int)Math.min(remaining,zeros.length);digest.update(zeros,0,n);remaining-=n;}
+        String sha=java.util.HexFormat.of().formatHex(digest.digest());
+        var item=new Upload("limit.pdf","application/pdf",size,sha,"OTHER",Classification.INTERNAL,context);
         UUID session=(UUID)documents.initialize(owner,null,item,null,null).get("uploadId");
-        assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(bytes),bytes.length+1)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(pdf),size+1)).isInstanceOf(ApiException.class);
         assertThat(client.listObjects(io.minio.ListObjectsArgs.builder().bucket(bucket).recursive(true).build()).iterator().hasNext()).isFalse();
-        UUID document=(UUID)documents.receive(owner,session,new ByteArrayInputStream(bytes),bytes.length).get("documentId");
+        var stream=new java.io.SequenceInputStream(new ByteArrayInputStream(pdf),new InputStream(){long remaining=size-pdf.length;public int read(){if(remaining--<=0)return -1;return 0;}public int read(byte[] b,int off,int len){if(remaining<=0)return -1;int n=(int)Math.min(remaining,len);java.util.Arrays.fill(b,off,off+n,(byte)0);remaining-=n;return n;}});
+        UUID document=(UUID)documents.receive(owner,session,stream,size).get("documentId");
         String key=documents.version(document,1).get("storageKey").toString();
         assertThat(client.statObject(io.minio.StatObjectArgs.builder().bucket(bucket).object(key).build()).size()).isEqualTo(50_000_000L);
-        assertThat(FileRules.sha256(actual.read(key,50_000_000L))).isEqualTo(item.sha256());
-        assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(bytes),bytes.length)).isInstanceOf(ApiException.class);
+        var downloaded=java.security.MessageDigest.getInstance("SHA-256");try(var source=actual.readStream(key)){byte[] b=new byte[64*1024];int n;while((n=source.read(b))!=-1)downloaded.update(b,0,n);}
+        assertThat(java.util.HexFormat.of().formatHex(downloaded.digest())).isEqualTo(item.sha256());
+        assertThatThrownBy(()->documents.receive(owner,session,new ByteArrayInputStream(pdf),size)).isInstanceOf(ApiException.class);
     }
     @Test void uploadedBytesAreFrozenAndQuarantinedUntilClean(){
         UUID session=initialized();UUID id=(UUID)documents.complete(owner,session).get("documentId");var version=documents.version(id,1);

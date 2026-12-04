@@ -7,6 +7,8 @@ import org.springframework.stereotype.Component;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import static com.example.documentservice.api.ApiException.*;
 
 @Component
@@ -47,8 +49,16 @@ public class ObjectStorage {
             require(bytes.length<=maximum,413,"OBJECT_TOO_LARGE","The object exceeds its declared or permitted size.");return bytes;
         }catch(com.example.documentservice.api.ApiException e){throw e;}catch(Exception e){throw unavailable();}
     }
+    public InputStream readStream(String key) {
+        try{return client.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build());}
+        catch(Exception e){throw unavailable();}
+    }
     public void write(String key,byte[] bytes,String contentType) {
         try {client.putObject(PutObjectArgs.builder().bucket(bucket).object(key).contentType(contentType).stream(new ByteArrayInputStream(bytes),bytes.length,-1).build());}
+        catch(Exception e){throw unavailable();}
+    }
+    public void writeFile(String key,Path path,long size,String contentType) {
+        try(var stream=Files.newInputStream(path)) {client.putObject(PutObjectArgs.builder().bucket(bucket).object(key).contentType(contentType).stream(stream,size,-1).build());}
         catch(Exception e){throw unavailable();}
     }
     public void removeTemporary(String key) {

@@ -21,6 +21,19 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class RequestPolicyFilterTests {
+    @Test void fixedLengthUploadIsForwardedInChunks() {
+        var properties = new GatewayProperties("issuer", "jwks", "audience", List.of("http://localhost"), 100,
+                new GatewayProperties.RateLimit(10, 60, 10), java.util.Set.of(), Map.of("identity", URI.create("http://localhost")));
+        var policy=new RequestPolicyFilter(properties,new Problems(new ObjectMapper()),Clock.systemUTC());
+        var factory=new DefaultDataBufferFactory();
+        var request=MockServerHttpRequest.put("/api/v1/document-uploads/12345678-1234-1234-1234-123456789012/content")
+                .header("Content-Length","6").body(Flux.just(factory.wrap(new byte[3]),factory.wrap(new byte[3])));
+        var exchange=MockServerWebExchange.from(request);
+        var user=exchange.mutate().principal(Mono.just(new TestingAuthenticationToken("alice",null))).build();
+        var count=new AtomicLong();
+        policy.filter(user,next->next.getRequest().getBody().doOnNext(buffer->{count.incrementAndGet();org.springframework.core.io.buffer.DataBufferUtils.release(buffer);}).then()).block();
+        assertThat(count.get()).isEqualTo(2);
+    }
     @Test void documentUploadRejectsOversizedDeclaredAndChunkedBodies() {
         var properties = new GatewayProperties("issuer", "jwks", "audience", List.of("http://localhost"), 100,
                 new GatewayProperties.RateLimit(10, 60, 10), java.util.Set.of(), Map.of("identity", URI.create("http://localhost")));
@@ -35,7 +48,7 @@ class RequestPolicyFilterTests {
         var chunked=MockServerWebExchange.from(MockServerHttpRequest.put(path).body(chunks));
         var user=chunked.mutate().principal(Mono.just(new TestingAuthenticationToken("bob",null))).build();
         policy.filter(user,next->{throw new AssertionError("oversized chunked request was forwarded");}).block();
-        assertThat(chunked.getResponse().getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(chunked.getResponse().getStatusCode()).isEqualTo(HttpStatus.LENGTH_REQUIRED);
     }
     @Test void limitsPerSubjectBoundsMemoryAndRecoversAfterWindowExpires() {
         var now = new AtomicLong(1000);

@@ -1,5 +1,7 @@
 # Plan de pruebas manuales — InvestiTrack AI
 
+**Limitación temporal:** el proxy público rechaza actualmente cargas de contenido superiores a **5 000 000 bytes**, para evitar agotamiento de memoria detectado al probar 50 000 000 bytes. No marcar SEC-02 como aprobado en Azure hasta desplegar y comprobar la corrección.
+
 Fecha: 4 de diciembre de 2026. URL: https://investitrack-ai.northcentralus.cloudapp.azure.com
 
 **Estado al 4 de diciembre de 2026:** versión integrada desplegada en `356b86cd6f42695cddf5aeb6fb543390514f9355`. Las pruebas manuales de esta tabla siguen pendientes. Hay seis cuentas sintéticas verificadas, una propuesta enviada, otra aprobada, un proyecto aprobado, una actividad y un documento sintético procesado. No usar documentos institucionales sensibles. Las credenciales están en el archivo privado `/home/azureuser/.investitrack-backups/qa-20261204T080551Z-dcca14/credentials.json` de la VM; obtenerlas por SSH en una terminal privada, sin pegarlas en capturas ni informes.

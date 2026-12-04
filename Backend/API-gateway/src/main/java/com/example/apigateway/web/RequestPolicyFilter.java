@@ -57,8 +57,29 @@ public class RequestPolicyFilter implements WebFilter {
                     exchange.getRequest().getPath().value().matches("/api/v1/document-uploads/[0-9a-fA-F-]{36}/content");
             int max = upload ? 50_000_000 : properties.maxRequestBytes();
             if (exchange.getRequest().getHeaders().getContentLength() > max) return tooLarge(exchange);
+            if (upload && (exchange.getRequest().getHeaders().getContentLength() < 0 || exchange.getRequest().getHeaders().containsKey("Transfer-Encoding")))
+                return problems.write(exchange, HttpStatus.LENGTH_REQUIRED, "CONTENT_LENGTH_REQUIRED", "Uploads require a fixed content length.");
             if (upload && !uploadSlot.tryAcquire())
                 return problems.write(exchange, HttpStatus.TOO_MANY_REQUESTS, "UPLOAD_BUSY", "Another upload is being processed.");
+            if (upload) {
+                var request = new ServerHttpRequestDecorator(exchange.getRequest()) {
+                    @Override @NonNull public Flux<DataBuffer> getBody() {
+                        return Flux.defer(() -> {
+                            long[] total = {0};
+                            return super.getBody().<DataBuffer>handle((buffer, sink) -> {
+                                total[0] += buffer.readableByteCount();
+                                if (total[0] > max) {
+                                    DataBufferUtils.release(buffer);
+                                    sink.error(new DataBufferLimitException("Upload exceeds the permitted size"));
+                                } else sink.next(buffer);
+                            });
+                        });
+                    }
+                };
+                return chain.filter(exchange.mutate().request(request).build())
+                        .onErrorResume(DataBufferLimitException.class, error -> tooLarge(exchange))
+                        .doFinally(signal -> uploadSlot.release());
+            }
             // Check actual bytes too, including bodies using chunked transfer encoding.
             return DataBufferUtils.join(exchange.getRequest().getBody(), max)
                     .map(buffer -> {

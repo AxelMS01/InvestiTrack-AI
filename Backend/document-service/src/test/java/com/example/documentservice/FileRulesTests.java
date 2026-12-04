@@ -7,6 +7,19 @@ import java.util.zip.*;
 import static org.assertj.core.api.Assertions.*;
 
 class FileRulesTests {
+    @Test void streamedValidationMatchesExistingFormatRules(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var path=dir.resolve("file");
+        for(var sample:new Object[][] {
+            {"texto válido\n".getBytes(java.nio.charset.StandardCharsets.UTF_8),"text/plain"},
+            {new byte[]{(byte)0xff},"text/plain"}, {new byte[]{'a',0,'b'},"text/plain"},
+            {"  ".getBytes(),"text/plain"}, {"%PDF-1.7".getBytes(),"application/pdf"},
+            {zip("[Content_Types].xml","word/document.xml"),FileRules.TYPES.get("docx")},
+            {zip("[Content_Types].xml","word/vbaProject.bin"),FileRules.TYPES.get("docx")}
+        }) {
+            byte[] bytes=(byte[])sample[0];String type=(String)sample[1];java.nio.file.Files.write(path,bytes);
+            assertThat(FileRules.matches(path,type)).isEqualTo(FileRules.matches(bytes,type));
+        }
+    }
     @Test void validatesDeclarationsAndMagicBytes(){
         assertThatThrownBy(()->FileRules.declared("../report.pdf","application/pdf",100,1000,"a".repeat(64))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(()->FileRules.declared("report.exe","application/pdf",100,1000,"a".repeat(64))).isInstanceOf(IllegalArgumentException.class);

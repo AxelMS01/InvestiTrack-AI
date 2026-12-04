@@ -251,6 +251,8 @@ services:
 
   document-service:
     build: ./Backend/document-service
+    tmpfs:
+      - /tmp:size=96m,mode=1777
     environment:
       PORT: 8084
       DATABASE_URL: jdbc:postgresql://postgres:5432/document_db

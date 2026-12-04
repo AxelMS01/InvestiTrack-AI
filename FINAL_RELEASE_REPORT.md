@@ -1,5 +1,13 @@
 # Informe de integración final — 4 de diciembre de 2026
 
+## Incidencia posterior: carga máxima
+
+Una prueba sintética posterior de 50 000 000 bytes en Azure provocó errores de memoria en Document Service y en el gateway; no se completó la carga. Como mitigación, el proxy público limita temporalmente las solicitudes de contenido documental a **5 000 000 bytes** y respondió 413 a una declaración superior. La configuración previa se guardó en `/home/azureuser/.investitrack-backups/pre-final-20261204T074339Z/nginx-before-memory-mitigation.conf`. Esta medida cambia temporalmente el límite efectivo y prevalece sobre cualquier indicación anterior de disponibilidad de 50 MB. Se requiere corregir y validar el procesamiento antes de retirarla.
+
+Una consulta de 64 pares de roles y bases de PostgreSQL en Azure no encontró permisos de conexión a bases ajenas entre las ocho cuentas examinadas. El gateway mantiene notificaciones deshabilitadas. La comparación de 29 valores sensibles activos con valores de 21 versiones históricas de nueve archivos de configuración locales no encontró coincidencias; no es una auditoría completa de todos los secretos o sistemas externos.
+
+La corrección local transmite la carga en bloques y valida un archivo temporal en memoria limitada antes de guardarlo. Pasaron las suites locales del gateway y Document Service y una prueba con MinIO y PostgreSQL reales, archivo de 50 000 000 bytes y contenedor de prueba limitado a 640 MiB. El despliegue y la repetición integral en Azure siguen pendientes hasta que CI apruebe el commit correspondiente.
+
 ## Estado desplegado y validado posteriormente
 
 La versión `356b86cd6f42695cddf5aeb6fb543390514f9355` está desplegada en https://investitrack-ai.northcentralus.cloudapp.azure.com. CI aprobó ese commit exacto, incluido el reintento del trabajo de identidad tras un HTTP 429 de Maven. Los apartados históricos de este informe describen el estado anterior a este despliegue y no el estado actual.
