@@ -32,7 +32,7 @@ function openCoordination(data: DemoDatabase, user: User, projectId: string) {
   return project;
 }
 function displayUser(data: DemoDatabase, id: string) {
-  return data.users.find((user) => user.id === id)?.name ?? id;
+  return data.users.find((user) => user.id === id)?.name ?? 'Usuario no disponible';
 }
 export function conflictsWithWork(data: DemoDatabase, project: Project, user: User) {
   const proposal = data.proposals.find((item) => item.id === project.proposalId);

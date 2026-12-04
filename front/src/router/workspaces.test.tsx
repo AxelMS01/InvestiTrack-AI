@@ -43,7 +43,7 @@ it.each([
   ['admin', 'Resumen administrativo', 'Usuarios', 'Asistente IA'],
   ['coordinator', 'Centro de coordinación', 'Asignación de evaluadores', 'Usuarios'],
   ['researcher', 'Mi investigación', 'Mis propuestas', 'Asignación de evaluadores'],
-  ['reviewer', 'Centro de evaluaciones', 'Propuestas asignadas', 'Mis proyectos'],
+  ['reviewer', 'Centro de evaluaciones', 'Proyectos asignados', 'Propuestas asignadas'],
   ['student', 'Mis actividades de investigación', 'Documentos compartidos', 'Usuarios'],
 ] as const)('muestra el panel y menú de %s', async (role, title, allowed, denied) => {
   await open(role);
