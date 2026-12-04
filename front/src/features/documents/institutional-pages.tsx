@@ -237,12 +237,15 @@ function UploadForm({ item, initial = {} }: { item?: Document; initial?: Record<
       item?.version,
     );
     try {
-      const completed = await request(`/document-uploads/${created.uploadId}/content`,
-        z.object({ documentId: id }), {
+      const completed = await request(
+        `/document-uploads/${created.uploadId}/content`,
+        z.object({ documentId: id }),
+        {
           method: created.method,
           headers: { 'Content-Type': 'application/octet-stream' },
           body: file,
-        });
+        },
+      );
       await navigate(`/documentos/${completed.documentId}`);
     } catch {
       await write(`/document-uploads/${created.uploadId}`, z.undefined(), 'DELETE').catch(
@@ -488,7 +491,9 @@ function DocumentDetails({ item, path }: { item: Document; path: string }) {
                 >
                   Descargar versión {row.versionNumber}
                 </button>
-                {['image/png', 'image/jpeg'].includes(row.detectedContentType ?? '') && (
+                {['application/pdf', 'image/png', 'image/jpeg'].includes(
+                  row.detectedContentType ?? '',
+                ) && (
                   <button
                     className="btn-secondary"
                     disabled={view.isPending}
@@ -528,10 +533,12 @@ function DocumentDetails({ item, path }: { item: Document; path: string }) {
 
 function DocumentPreview({ blob, title, close }: { blob: Blob; title: string; close: () => void }) {
   const image = useRef<HTMLImageElement>(null);
+  const pdf = useRef<HTMLObjectElement>(null);
   useEffect(() => {
-    const source = URL.createObjectURL(blob);
-    if (image.current) image.current.src = source;
-    return () => URL.revokeObjectURL(source);
+    const url = URL.createObjectURL(blob);
+    if (image.current) image.current.src = url;
+    if (pdf.current) pdf.current.data = url;
+    return () => URL.revokeObjectURL(url);
   }, [blob]);
   return (
     <section className="space-y-3">
@@ -539,7 +546,18 @@ function DocumentPreview({ blob, title, close }: { blob: Blob; title: string; cl
       <button className="btn-secondary" onClick={close}>
         Cerrar vista previa
       </button>
-      <img ref={image} className="max-h-96 max-w-full" alt={title} />
+      {blob.type === 'application/pdf' ? (
+        <object
+          ref={pdf}
+          type="application/pdf"
+          aria-label={`Vista previa de ${title}`}
+          className="h-[60vh] min-h-64 w-full rounded border border-line"
+        >
+          <p>Este navegador no puede mostrar el PDF. Descarga el archivo para consultarlo.</p>
+        </object>
+      ) : (
+        <img ref={image} className="max-h-96 max-w-full" alt={title} />
+      )}
     </section>
   );
 }

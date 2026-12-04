@@ -237,6 +237,24 @@ class IdentityServiceApplicationTests {
         mvc.perform(post("/internal/v1/authorization/check").with(jwt().jwt(j->j.subject("institutional|researcher").audience(List.of("identity-service"))).authorities(new SimpleGrantedAuthority("SCOPE_identity:check")))
             .contentType("application/json").content(input)).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SUBJECT_MISMATCH"));
     }
+    @Test void evaluatorCanReadDocumentsOnlyForAssignedProjects() throws Exception {
+        UUID evaluator=fixture("institutional|evaluator",Status.ACTIVE,"EVALUATOR");
+        UUID project=UUID.randomUUID(), other=UUID.randomUUID(), document=UUID.randomUUID();
+        assertThat(repo.capabilities(evaluator)).contains("project:read", "document:read").doesNotContain("project:write");
+        when(owners.context(eq("project"),anyString(),anyLong())).thenAnswer(call -> {
+            String path=call.getArgument(1); boolean assigned=path.contains(project.toString()); UUID current=assigned?project:other;
+            return json.readTree(json.writeValueAsString(Map.of("projectId",current,"status","ACTIVE","classification","INTERNAL","accessVersion",1,
+                "subject",Map.of("userId",evaluator,"membershipStatus",assigned?"ACTIVE":"NONE","permissions",List.of()))));
+        });
+        when(owners.context(eq("document"),anyString(),anyLong())).thenReturn(json.readTree(json.writeValueAsString(Map.of(
+            "documentId",document,"status","AVAILABLE","classification","INTERNAL","accessVersion",1,"context",Map.of("projectId",project)))));
+        for(var check:List.of(new Check(evaluator,"PROJECT_READ",new Resource("PROJECT",project,null)),new Check(evaluator,"DOCUMENT_READ",new Resource("DOCUMENT",document,null))))
+            mvc.perform(post("/internal/v1/authorization/check").with(workload("identity:check identity:any-subject")).contentType("application/json").content(json.writeValueAsString(check)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
+        mvc.perform(post("/internal/v1/authorization/check").with(workload("identity:check identity:any-subject")).contentType("application/json")
+            .content(json.writeValueAsString(new Check(evaluator,"PROJECT_READ",new Resource("PROJECT",other,null)))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(false));
+    }
     @Test void authorizationUsesOwnerMembershipAndDeniesInventedProjectAssociations() throws Exception {
         UUID project=UUID.randomUUID();
         when(owners.context(eq("project"),anyString(),anyLong())).thenReturn(json.readTree(json.writeValueAsString(Map.of(
