@@ -1,5 +1,11 @@
 # Informe de integración final — 4 de diciembre de 2026
 
+## Actualización de carga de 50 MB
+
+El propietario aclaró el límite exacto: **50 000 000 bytes por archivo**. Se preparó una carga autenticada mediante Document Service, sin entregar nuevas URLs de escritura; se verifica propietario, contexto, longitud, SHA-256 y formato antes de almacenar. Las sesiones se limitan por usuario, la transferencia se limita en concurrencia y las sesiones antiguas se limpian con una migración aditiva V2. El proxy propuesto deniega la escritura pública directa en el bucket. Estos cambios aún no se han desplegado.
+
+En pruebas locales, Document Service y Gateway pasaron sus suites, incluyendo límites, tamaño manipulado, usuario ajeno, repetición y limpieza. Un MinIO y PostgreSQL temporales almacenaron un archivo de 50 000 000 bytes y rechazaron una longitud manipulada sin crear objeto. Nginx interno aislado aceptó 49 999 999 y 50 000 000 bytes y rechazó 50 000 001 con 413; el upstream de esa prueba era simulado. Las pruebas no sustituyen un recorrido completo con todos los componentes y permisos reales. Los límites anteriores de 50 MiB en registros históricos quedan superados por esta aclaración.
+
 ## Veredicto
 
 **No se ha desplegado la candidata ni se ha demostrado el criterio de aceptación integral.** La aplicación existente responde públicamente y sus contenedores principales informan salud, pero eso no demuestra los recorridos autenticados, la integridad del flujo institucional o RAG. La carga directa tiene un riesgo de consumo de almacenamiento que debe resolverse y probarse antes de habilitar la nueva versión. El plan de QA es un borrador operativo; no existen aún cuentas ni datos de demostración preparados por esta intervención.

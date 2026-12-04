@@ -5,7 +5,7 @@ import re
 import zipfile
 from xml.etree import ElementTree
 
-MAX_INPUT = 50 * 1024 * 1024
+MAX_INPUT = 50000000
 MAX_EXPANDED = 100 * 1024 * 1024
 MAX_TEXT = 12 * 1024 * 1024
 SEGMENT_CHARS = 3000  # at most 12,000 bytes in UTF-8

@@ -41,8 +41,6 @@ const types = z.object({
 const uploadPlan = z.object({
   uploadId: id,
   method: z.literal('PUT'),
-  uploadUrl: z.url(),
-  requiredHeaders: z.record(z.string(), z.string()),
 });
 const storageUrl = z.object({ url: z.url() });
 const association = z.object({
@@ -239,26 +237,19 @@ function UploadForm({ item, initial = {} }: { item?: Document; initial?: Record<
       item?.version,
     );
     try {
-      const result = await fetch(checkedStorageUrl(created.uploadUrl), {
-        method: created.method,
-        headers: created.requiredHeaders,
-        body: file,
-        credentials: 'omit',
-        redirect: 'error',
-      });
-      if (!result.ok) throw new Error('MinIO rechazó la carga.');
+      const completed = await request(`/document-uploads/${created.uploadId}/content`,
+        z.object({ documentId: id }), {
+          method: created.method,
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: file,
+        });
+      await navigate(`/documentos/${completed.documentId}`);
     } catch {
       await write(`/document-uploads/${created.uploadId}`, z.undefined(), 'DELETE').catch(
         () => undefined,
       );
-      throw new Error('No se pudo cargar el objeto en MinIO. Intenta con una carga nueva.');
+      throw new Error('No se pudo cargar el documento. Intenta con una carga nueva.');
     }
-    const completed = await write(
-      `/document-uploads/${created.uploadId}/completion`,
-      z.object({ documentId: id }),
-      'POST',
-    );
-    await navigate(`/documentos/${completed.documentId}`);
   });
   return (
     <>
@@ -338,7 +329,7 @@ function UploadForm({ item, initial = {} }: { item?: Document; initial?: Record<
             />
           </label>
           {catalog.data.maxBytes && (
-            <p>Límite por archivo: {catalog.data.maxBytes / 1048576} MiB.</p>
+            <p>Límite por archivo: {catalog.data.maxBytes / 1000000} MB.</p>
           )}
         </Form>
       )}

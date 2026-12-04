@@ -61,7 +61,7 @@ En cada caso registrar **observado**, **estado** (pendiente/aprobado/fallido/blo
 | RAG-01 | Solo después de habilitar y verificar el pipeline: cargar PDF, DOCX y TXT sintéticos con un dato exclusivo; esperar estado procesado. | Cada archivo autorizado se extrae e indexa realmente. | — | Bloqueado | — | — |
 | RAG-02 | **Asistente IA** → nueva conversación; preguntar por el dato exclusivo y abrir la referencia. | Respuesta real sustentada en fragmento y ubicación verificables; distinguir fuentes consultadas de citas utilizadas. | — | Bloqueado | — | — |
 | SEC-01 | Con otra cuenta sin acceso, intentar abrir la conversación y el documento QA cambiando la URL; repetir tras revocar acceso. | Acceso denegado y contenido privado no recuperado. | — | Pendiente | — | — |
-| SEC-02 | En entorno controlado, intentar archivo mayor a 52 428 800 bytes, contenido corrupto y carga directa manipulada. | Rechazo efectivo, sin almacenamiento excesivo; registrar medición técnica. | — | Bloqueado | — | — |
+| SEC-02 | En entorno controlado, intentar archivos de 49 999 999, 50 000 000 y 50 000 001 bytes, contenido corrupto y carga directa manipulada. | Los dos primeros respetan el límite; el último y las manipulaciones se rechazan sin almacenar contenido no autorizado. Registrar medición técnica. | — | Bloqueado | — | — |
 
 ## Reportar un error
 

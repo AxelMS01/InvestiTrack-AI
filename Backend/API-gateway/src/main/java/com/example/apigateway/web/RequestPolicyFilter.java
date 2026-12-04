@@ -12,6 +12,7 @@ import reactor.core.publisher.*;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
 
 /** Runs inside the security chain, after authentication and coarse authorization. */
 public class RequestPolicyFilter implements WebFilter {
@@ -19,6 +20,7 @@ public class RequestPolicyFilter implements WebFilter {
     private final Problems problems;
     private final Clock clock;
     private final Map<String, Window> windows = new HashMap<>();
+    private final Semaphore uploadSlot = new Semaphore(1);
     private record Window(long start, int used) { }
 
     public RequestPolicyFilter(GatewayProperties properties, Problems problems, Clock clock) {
@@ -51,8 +53,12 @@ public class RequestPolicyFilter implements WebFilter {
                 exchange.getResponse().getHeaders().set("Retry-After", Long.toString(retry));
                 return problems.write(exchange, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMIT_EXCEEDED", "Request rate limit exceeded.");
             }
-            int max = properties.maxRequestBytes();
+            boolean upload = "PUT".equals(exchange.getRequest().getMethod().name()) &&
+                    exchange.getRequest().getPath().value().matches("/api/v1/document-uploads/[0-9a-fA-F-]{36}/content");
+            int max = upload ? 50_000_000 : properties.maxRequestBytes();
             if (exchange.getRequest().getHeaders().getContentLength() > max) return tooLarge(exchange);
+            if (upload && !uploadSlot.tryAcquire())
+                return problems.write(exchange, HttpStatus.TOO_MANY_REQUESTS, "UPLOAD_BUSY", "Another upload is being processed.");
             // Check actual bytes too, including bodies using chunked transfer encoding.
             return DataBufferUtils.join(exchange.getRequest().getBody(), max)
                     .map(buffer -> {
@@ -71,7 +77,8 @@ public class RequestPolicyFilter implements WebFilter {
                         };
                         return chain.filter(exchange.mutate().request(request).build());
                     })
-                    .onErrorResume(DataBufferLimitException.class, error -> tooLarge(exchange));
+                    .onErrorResume(DataBufferLimitException.class, error -> tooLarge(exchange))
+                    .doFinally(signal -> { if (upload) uploadSlot.release(); });
         });
     }
 

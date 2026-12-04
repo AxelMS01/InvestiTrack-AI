@@ -4,6 +4,8 @@ import com.example.documentservice.api.ApiModels.*;
 import com.example.documentservice.application.Documents;
 import com.example.documentservice.infrastructure.RemoteServices;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import org.springframework.http.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -20,6 +22,8 @@ public class DocumentController {
     @PostMapping("/document-uploads")
     public ResponseEntity<?> initialize(@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Upload input,@RequestHeader(value="Idempotency-Key",required=false) String key){var result=documents.initialize(remote.caller(jwt),null,input,key,null);return ResponseEntity.created(URI.create("/api/v1/document-uploads/"+result.get("uploadId"))).body(result);}
     @GetMapping("/document-uploads/{id}") public Map<String,Object> upload(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id){return documents.upload(remote.caller(jwt),id);}
+    @PutMapping(value="/document-uploads/{id}/content",consumes=MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ResponseEntity<?> receive(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id,HttpServletRequest request) throws IOException {return ResponseEntity.accepted().body(documents.receive(remote.caller(jwt),id,request.getInputStream(),request.getContentLengthLong()));}
     @DeleteMapping("/document-uploads/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void cancel(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id){documents.cancel(remote.caller(jwt),id);}
     @PostMapping("/document-uploads/{id}/completion") public ResponseEntity<?> complete(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id){return ResponseEntity.accepted().location(URI.create("/api/v1/document-uploads/"+id)).body(documents.complete(remote.caller(jwt),id));}
     @GetMapping("/documents") public Map<String,Object> list(@AuthenticationPrincipal Jwt jwt,@RequestParam Map<String,String> filters){return documents.list(remote.caller(jwt),filters);}

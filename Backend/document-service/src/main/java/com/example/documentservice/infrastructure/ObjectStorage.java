@@ -22,7 +22,6 @@ public class ObjectStorage {
         client.setTimeout(TimeUnit.SECONDS.toMillis(3),TimeUnit.SECONDS.toMillis(30),TimeUnit.SECONDS.toMillis(30));
         signer=MinioClient.builder().endpoint(publicEndpoint).credentials(access.isBlank()?"unconfigured":access,secret.isBlank()?"unconfigured":secret).region(region).build();
     }
-    public String uploadUrl(String key){return signed(key,Method.PUT,900,Map.of());}
     public String workerUrl(String key) {
         try {
             return client.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder().bucket(bucket).object(key).method(Method.GET).expiry(60).build());
@@ -50,6 +49,10 @@ public class ObjectStorage {
     }
     public void write(String key,byte[] bytes,String contentType) {
         try {client.putObject(PutObjectArgs.builder().bucket(bucket).object(key).contentType(contentType).stream(new ByteArrayInputStream(bytes),bytes.length,-1).build());}
+        catch(Exception e){throw unavailable();}
+    }
+    public void removeTemporary(String key) {
+        try {client.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build());}
         catch(Exception e){throw unavailable();}
     }
 }

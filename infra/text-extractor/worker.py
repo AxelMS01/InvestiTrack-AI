@@ -20,7 +20,7 @@ QUEUE = "document.text-extraction"
 DOCUMENT = os.getenv("DOCUMENT_INTERNAL_URL", "http://document-service:8084/internal/v1/documents")
 TOKEN = os.getenv("TOKEN_URL", "http://keycloak:8080/realms/investitrack/protocol/openid-connect/token")
 READY = Path("/tmp/extractor-ready")
-MAX_INPUT = 52428800
+MAX_INPUT = 50000000
 MAX_OUTPUT = 20 * 1024 * 1024
 stopping = False
 
