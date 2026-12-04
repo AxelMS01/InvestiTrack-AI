@@ -28,6 +28,11 @@ public class ObjectStorage {
             return client.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder().bucket(bucket).object(key).method(Method.GET).expiry(60).build());
         } catch (Exception error) { throw unavailable(); }
     }
+    public String workerUploadUrl(String key) {
+        try {
+            return client.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder().bucket(bucket).object(key).method(Method.PUT).expiry(60).build());
+        } catch (Exception error) { throw unavailable(); }
+    }
     public String downloadUrl(String key,String name){
         String disposition="attachment; filename*=UTF-8''"+java.net.URLEncoder.encode(name,java.nio.charset.StandardCharsets.UTF_8).replace("+","%20");
         return signed(key,Method.GET,60,Map.of("response-content-disposition",disposition,"response-cache-control","private, no-store"));

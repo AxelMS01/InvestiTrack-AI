@@ -23,6 +23,7 @@ export function SourceCards({ sources }: { sources: AssistantSource[] }) {
             <div className="border-t border-line p-4">
               <p className="text-xs text-muted">
                 Archivo del repositorio · versión {source.version}
+                {source.page != null ? ` · página ${source.page}` : source.section ? ` · ${source.section}` : ''}
               </p>
               <p className="mt-3 text-sm leading-7">{source.excerpt}</p>
               <Link

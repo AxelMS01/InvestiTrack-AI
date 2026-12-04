@@ -538,6 +538,24 @@
       ]
     },
     {
+      "clientId": "text-extractor",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${EXTRACTOR_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["document:extract", "document:process"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {"name":"sub","protocol":"openid-connect","protocolMapper":"oidc-hardcoded-claim-mapper","config":{"claim.name":"sub","claim.value":"text-extractor","jsonType.label":"String","access.token.claim":"true"}},
+        {"name":"client_id","protocol":"openid-connect","protocolMapper":"oidc-hardcoded-claim-mapper","config":{"claim.name":"client_id","claim.value":"text-extractor","jsonType.label":"String","access.token.claim":"true"}},
+        {"name":"document-service","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":"document-service","access.token.claim":"true"}}
+      ]
+    },
+    {
       "clientId": "malware-scanner",
       "enabled": true,
       "protocol": "openid-connect",
@@ -685,6 +703,11 @@
       "attributes": {
         "include.in.token.scope": "true"
       }
+    },
+    {
+      "name": "document:extract",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "true"}
     },
     {
       "name": "document:process",

@@ -95,6 +95,17 @@ class DocumentServiceApplicationTests {
     @Test void infectedAndErroredScansNeverEnableDownloads(){
         for(ScanResult result:List.of(ScanResult.INFECTED,ScanResult.ERROR)){UUID id=uploaded();processing.scan(id,scanInput(id,result));assertThatThrownBy(()->documents.download(owner,id,null)).isInstanceOf(ApiException.class);assertThat(store.row("document",id).get("status")).isIn("QUARANTINED","REJECTED");}
     }
+    @Test void extractorReceivesJobScopedUrlsOnlyForCurrentCleanVersion(){
+        UUID id=clean();var version=documents.version(id,1);
+        UUID job=(UUID)store.one("select id from document_processing_job where document_version_id=:id and job_type='TEXT_EXTRACTION'",map("id",version.get("id"))).orElseThrow().get("id");
+        when(storage.workerUrl(anyString())).thenReturn("http://minio:9000/committed");
+        when(storage.workerUploadUrl("extractions/"+job+".json")).thenReturn("http://minio:9000/result");
+        assertThat(processing.workerContent(id,job,"text-extractor"))
+            .containsEntry("contentType","application/pdf").containsEntry("contentRef","extractions/"+job+".json")
+            .containsEntry("contentUploadUrl","http://minio:9000/result");
+        documents.delete(owner,id,etag(id));
+        assertThatThrownBy(()->processing.workerContent(id,job,"text-extractor")).isInstanceOf(ApiException.class);
+    }
     @Test void uploadsArePrivateCancellableExpiringAndIdempotent(){
         var a=documents.initialize(owner,null,input,"request-1",null);assertThat(documents.initialize(owner,null,input,"request-1",null)).containsEntry("uploadId",a.get("uploadId").toString());
         Upload changed=new Upload("other.pdf",input.contentType(),input.sizeBytes(),input.sha256(),input.documentType(),input.classification(),context);
