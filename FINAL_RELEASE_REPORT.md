@@ -1,0 +1,38 @@
+# Informe de integración final — 4 de diciembre de 2026
+
+## Veredicto
+
+**No se ha desplegado la candidata ni se ha demostrado el criterio de aceptación integral.** La aplicación existente responde públicamente y sus contenedores principales informan salud, pero eso no demuestra los recorridos autenticados, la integridad del flujo institucional o RAG. La carga directa tiene un riesgo de consumo de almacenamiento que debe resolverse y probarse antes de habilitar la nueva versión. El plan de QA es un borrador operativo; no existen aún cuentas ni datos de demostración preparados por esta intervención.
+
+## Versiones e integración
+
+- Producción observada por SSH: `df411c8477b80677a335344fee53798bae8ecb54`, rama `deploy/azure` sin cambios rastreados informados. No se modificó el código ni la configuración de producción en esta intervención.
+- `origin/deploy/azure`: `9a443f8`, no desplegado en la VM al inspeccionarla. Las PR anteriores #8 (funcional) y #9 (RAG inicial) ya están integradas en esta referencia.
+- Candidata local: `integration/final-release`, merge `a2efea8ac168fd3ea08503ead6c6f211c836ae5d`, integra `feature/functional-redesign` (`fdc1a00`) y `feature/rag-pipeline` (`2a8fd15`) sin conflictos. El merge incluye el código RAG `04ef798` y los selectores `fdc1a00`; no se duplicaron los commits ya integrados.
+- Publicación de la candidata, PR final y CI remota: pendientes de verificar. No se ha actualizado `deploy/azure` ni aplicado una migración en Azure.
+
+## Pruebas de la candidata
+
+- Frontend: typecheck, lint y build aprobados; Vitest 152 pruebas aprobadas. El build advierte de un bundle superior a 500 kB.
+- AI Service: 15 pruebas aprobadas, incluida búsqueda e idempotencia con PostgreSQL 16 temporal y Document Service simulado. El esquema se aplicó dos veces en una base vacía temporal; esto no verifica todos los datos y permisos de producción.
+- Extractor: imagen construida y siete pruebas aprobadas en contenedor sin red; dependencias externas simuladas. Compose base más overlay Azure y perfil `document-scan`: `config --quiet` aprobado con valores sintéticos. Keycloak: tres pruebas de configuración aprobadas.
+- Gateway: 159 pruebas aprobadas; Proposal: 34; Project: 35; Document: 28; Report: 22; Audit: 22; Identity: suite aprobada. Las suites usaron bases temporales y dependencias simuladas según su configuración; no sustituyen pruebas integrales.
+- Verificador heurístico de secretos: 609 archivos rastreados y ninguna coincidencia; no es una auditoría exhaustiva de historial, imágenes o credenciales.
+- No se han ejecutado aquí los recorridos autenticados por rol, el flujo institucional completo, ni la prueba integral de RAG y sus controles de aislamiento, revocación y versiones en Azure.
+
+## Estado observado en Azure
+
+HTTPS principal 200; HTTP 301 a HTTPS; descubrimiento OIDC 200. Certificado válido hasta 3 de marzo de 2027 UTC. Nginx pasó `nginx -t`. AI, gateway, auditoría, ClamAV, escáner, Document, frontend, Identity, Keycloak, MinIO, Nginx, PostgreSQL, Project, Proposal, RabbitMQ y Report informaron `healthy`; inicializadores de Identity y MinIO terminaron con código 0. El extractor no está desplegado; las colas RAG consultadas no aparecieron en la lista. No se comprobó funcionalmente cada servicio mediante sesión autenticada en esta intervención.
+
+Muestra puntual: 7,7 GiB RAM total, 2,8 GiB disponible; swap 154 MiB de 4 GiB; raíz 100 GiB libres de 123 GiB; carga 0,34/0,75/0,77. ClamAV consumía alrededor de 948 MiB y AI 370 MiB. El temporizador de autodespliegue estaba inactivo; el último servicio automático falló al detenerse ante un cambio de infraestructura que exigía revisión. No se halló `pending.json` en las rutas inspeccionadas, lo cual no descarta otras ubicaciones.
+
+## Bloqueos y pendientes
+
+- La URL prefirmada PUT no vincula el tamaño declarado y el proxy tiene `client_max_body_size 55m`; el rechazo posterior no evita almacenar más de lo declarado. Debe establecerse un límite efectivo de 52 428 800 bytes y probar cargas manipuladas, repetición y protección de recursos antes de liberar el flujo. No se ha aplicado una corrección apresurada ni se ha deshabilitado un control existente.
+- Falta configurar y probar el cliente extractor y scopes en el realm persistente, verificar colas y bindings, respaldar datos actuales, desplegar y observar el pipeline real y Gemini con contenido sintético. Las fuentes enviadas al modelo son fuentes consultadas; no hay prueba de que todas sean citas realmente utilizadas.
+- La aprobación por coordinador y selectores están implementados parcialmente; no se han demostrado creación única de proyecto, evidencia, calificación y trazabilidad de extremo a extremo. Permanecen pendientes los recorridos y verificaciones de rol único, baja de cuentas, aislamiento y eliminación de UUID manuales en todas las pantallas.
+- No se prepararon cuentas QA ni registros sintéticos en producción. Consultar `QA_FINAL_TEST_PLAN.md` para los casos y registrar resultados reales.
+
+## Respaldo y recuperación
+
+No se creó un respaldo nuevo ni se cambiaron imágenes de producción en esta intervención. Los informes anteriores registran respaldos y etiquetas anteriores; su existencia actual, integridad y adecuación para esta candidata no se han revalidado. Antes de cualquier despliegue: registrar imágenes e identificar datos actuales; crear un respaldo nuevo protegido y verificado de bases, configuración y objetos bajo una ventana de consistencia adecuada; probar restauración aislada según proceda; conservar las imágenes anteriores. No restaurar bases sobre datos activos sin evaluar escrituras posteriores y obtener autorización específica. No reactivar autodespliegue.

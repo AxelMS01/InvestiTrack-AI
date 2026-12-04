@@ -1,5 +1,9 @@
 # InvestiTrack AI en Azure: registro de despliegue
 
+## Integración final — 4 de diciembre de 2026
+
+La VM se inspeccionó en `df411c8`; la candidata local `a2efea8` no se desplegó. Los contenedores principales informaron salud, HTTPS y OIDC respondieron 200 y el temporizador automático permanecía inactivo. Véase `FINAL_RELEASE_REPORT.md` para resultados, limitaciones y bloqueos actuales; los registros siguientes son históricos.
+
 ## Despliegue de IA y verificación parcial — 3 de diciembre de 2026
 
 - El PR [#6](https://github.com/AxelMS01/InvestiTrack-AI/pull/6) integró el commit `8f119d2` en `deploy/azure` mediante el merge `99fee635c5f6f3ad10b8961d4a18d8f154d80f07`. CI pasó para el PR y el merge; en ambos casos se reintentó el trabajo de Proposal Service tras una respuesta HTTP 429 de Maven Central.

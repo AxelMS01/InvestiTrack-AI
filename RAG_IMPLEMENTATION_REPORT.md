@@ -1,5 +1,7 @@
 # Informe RAG — 4 de diciembre de 2026
 
+**Actualización de integración:** `04ef798` está integrado en la candidata local `a2efea8`. Las 15 pruebas de AI pasaron con PostgreSQL temporal y el esquema se aplicó dos veces; las siete pruebas del extractor pasaron aisladas. No se ha desplegado ni verificado el flujo integral en Azure. Véase `FINAL_RELEASE_REPORT.md`.
+
 **Estado: implementación parcial; criterio de aceptación integral no demostrado. No desplegar todavía.** El worktree `feature/rag-pipeline` incluye la revisión `df411c8` de CODEX B mediante el merge preexistente `8f021f3`; se consultó `origin/deploy/azure` y no se hizo otro merge. No se hizo push ni despliegue en esta continuación.
 
 Los commits de implementación son `6ba28c9` (extracción inicial y TXT) y `04ef798` (consumidores, búsqueda léxica, referencias y pruebas). El historial de la rama identifica además el commit de actualización de este informe.

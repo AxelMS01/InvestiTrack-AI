@@ -1,5 +1,7 @@
 # Rediseño funcional: avance y riesgos de integración
 
+**Actualización de integración:** `fdc1a00` está integrado en la candidata local `a2efea8`; frontend pasó 152 pruebas, typecheck, lint y build. Los recorridos integrales y el control de tamaño efectivo de la carga directa siguen pendientes. Véase `FINAL_RELEASE_REPORT.md`.
+
 Estado: **incompleto; no listo para desplegar**. Base: `origin/deploy/azure` en `1402d6f`; rama `feature/functional-redesign`, worktree `.functional-redesign`. No se han aplicado migraciones ni cambios a producción.
 
 ## Cambios realizados
