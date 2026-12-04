@@ -5,6 +5,10 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+def mapper_matches(actual, desired):
+    return (actual.get("protocolMapper") == desired["protocolMapper"]
+            and all(actual.get("config", {}).get(k) == v for k, v in desired["config"].items()))
+
 base = os.environ.get("KEYCLOAK_SETUP_URL", "http://keycloak:8080").rstrip("/")
 origin = os.environ["PUBLIC_ORIGIN"].rstrip("/")
 parsed = urlsplit(origin)
@@ -50,6 +54,7 @@ def ensure_client_scope(root, token, name):
 def ensure_ai_service_client(root, token, secret):
     index_scope = ensure_client_scope(root, token, "document:index")
     source_scope = ensure_client_scope(root, token, "document:source")
+    workload_scope = ensure_client_scope(root, token, "ai:workload")
     clients_path = root + "/clients"
     clients = request(clients_path + "?" + urlencode({"clientId": "ai-service"}), token=token)
     clients = [client for client in clients if client.get("clientId") == "ai-service"]
@@ -80,24 +85,21 @@ def ensure_ai_service_client(root, token, secret):
         raise SystemExit("The existing ai-service client is not a confidential service account.")
 
     client_id = quote(client["id"], safe="")
-    for kind, scope in (("default", index_scope), ("optional", source_scope)):
+    attributes = client.setdefault("attributes", {})
+    if attributes.get("standard.token.exchange.enabled") != "true":
+        attributes["standard.token.exchange.enabled"] = "true"
+        request(clients_path + "/" + client_id, "PUT", client, token)
+
+    defaults_path = root + "/clients/" + client_id + "/default-client-scopes"
+    if any(item.get("id") == index_scope["id"] for item in request(defaults_path, token=token)):
+        request(defaults_path + "/" + quote(index_scope["id"], safe=""), "DELETE", token=token)
+    for kind, scope in (("optional", index_scope), ("optional", source_scope), ("optional", workload_scope)):
         path = root + "/clients/" + client_id + "/" + kind + "-client-scopes"
         attached = request(path, token=token)
         if not any(item.get("id") == scope.get("id") for item in attached):
             request(path + "/" + quote(scope["id"], safe=""), "PUT", token=token)
 
     mappers = [
-        {
-            "name": "sub",
-            "protocol": "openid-connect",
-            "protocolMapper": "oidc-hardcoded-claim-mapper",
-            "config": {
-                "claim.name": "sub",
-                "claim.value": "ai-service",
-                "jsonType.label": "String",
-                "access.token.claim": "true",
-            },
-        },
         {
             "name": "client_id",
             "protocol": "openid-connect",
@@ -121,6 +123,11 @@ def ensure_ai_service_client(root, token, secret):
     ]
     mapper_path = root + "/clients/" + client_id + "/protocol-mappers/models"
     existing_mappers = request(mapper_path, token=token)
+    old_subject = [item for item in existing_mappers if item.get("name") == "sub"]
+    if len(old_subject) > 1:
+        raise SystemExit("The ai-service client has duplicate subject mappers.")
+    if old_subject:
+        request(mapper_path + "/" + quote(old_subject[0]["id"], safe=""), "DELETE", token=token)
     for mapper in mappers:
         matches = [item for item in existing_mappers if item.get("name") == mapper["name"]]
         if len(matches) > 1:
@@ -128,16 +135,33 @@ def ensure_ai_service_client(root, token, secret):
         if not matches:
             request(mapper_path, "POST", mapper, token)
             existing_mappers.append(mapper)
-        elif (matches[0].get("protocolMapper") != mapper["protocolMapper"]
-              or matches[0].get("config") != mapper["config"]):
+        elif not mapper_matches(matches[0], mapper):
             updated = dict(mapper, id=matches[0]["id"])
             request(mapper_path + "/" + quote(matches[0]["id"], safe=""), "PUT", updated, token)
+
+    # The workload subject must never overwrite the subject in a delegated user token.
+    scope_mapper_path = root + "/client-scopes/" + quote(workload_scope["id"], safe="") + "/protocol-mappers/models"
+    workload_mapper = {
+        "name": "ai-workload-sub", "protocol": "openid-connect",
+        "protocolMapper": "oidc-hardcoded-claim-mapper",
+        "config": {"claim.name": "sub", "claim.value": "ai-service",
+                   "jsonType.label": "String", "access.token.claim": "true"},
+    }
+    matches = [m for m in request(scope_mapper_path, token=token) if m.get("name") == workload_mapper["name"]]
+    if len(matches) > 1:
+        raise SystemExit("The AI workload scope has duplicate subject mappers.")
+    if not matches:
+        request(scope_mapper_path, "POST", workload_mapper, token)
+    elif not mapper_matches(matches[0], workload_mapper):
+        request(scope_mapper_path + "/" + quote(matches[0]["id"], safe=""), "PUT",
+                dict(workload_mapper, id=matches[0]["id"]), token)
 
     try:
         request("/realms/investitrack/protocol/openid-connect/token", "POST", {
             "grant_type": "client_credentials",
             "client_id": "ai-service",
             "client_secret": secret,
+            "scope": "document:index ai:workload",
         }, form=True)
     except HTTPError as error:
         if error.code in (400, 401):
@@ -165,6 +189,18 @@ def main():
         if any("*" in value for value in client.get(field, [])):
             raise SystemExit("Browser client contains wildcard URLs; review before continuing.")
     ensure_ai_service_client(root, token, ai_secret)
+    browser_mappers = root + "/clients/" + quote(client["id"], safe="") + "/protocol-mappers/models"
+    mapper = {"name": "ai-service-audience", "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "config": {"included.custom.audience": "ai-service", "access.token.claim": "true"}}
+    matches = [m for m in request(browser_mappers, token=token) if m.get("name") == mapper["name"]]
+    if len(matches) > 1:
+        raise SystemExit("Browser client has duplicate AI audience mappers.")
+    if not matches:
+        request(browser_mappers, "POST", mapper, token)
+    elif not mapper_matches(matches[0], mapper):
+        request(browser_mappers + "/" + quote(matches[0]["id"], safe=""), "PUT",
+                dict(mapper, id=matches[0]["id"]), token)
     redirects = client.setdefault("redirectUris", [])
     origins = client.setdefault("webOrigins", [])
     callback = origin + "/auth/callback"

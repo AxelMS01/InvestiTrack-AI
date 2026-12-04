@@ -70,7 +70,11 @@ public class SecurityConfiguration {
                             boolean projectDelegation=path.endsWith("/reference-validation")||(path.contains("/holds/")&&r.getMethod().equals("PUT"));
                             boolean delegated=path.endsWith("/source-validation")||projectDelegation;
                             valid=valid&&client!=null&&allowed.contains(client);
-                            if(valid&&delegated&&Objects.equals(client,jwt.getSubject())) {
+                            if(valid&&path.endsWith("/source-validation")&&"ai-service".equals(client)) {
+                                Jwt user=aiDelegatedUser(r,decoder,audience,jwt);
+                                valid=user!=null;
+                                if(valid)r.setAttribute(DELEGATED_USER_ATTRIBUTE,user);
+                            } else if(valid&&delegated&&Objects.equals(client,jwt.getSubject())) {
                                 Jwt user = forwardUserToken && projectDelegation && "project-execution-service".equals(client)
                                     ? delegatedUser(r,decoder,audience) : null;
                                 valid=user!=null;
@@ -100,6 +104,11 @@ public class SecurityConfiguration {
             var jwt=decoder.decode(headers.getFirst().substring("Bearer ".length()));
             return jwt.getAudience().contains(audience) && jwt.getClaimAsString("client_id")==null ? jwt : null;
         } catch (JwtException error) { return null; }
+    }
+    static Jwt aiDelegatedUser(HttpServletRequest request, JwtDecoder decoder, String audience, Jwt exchanged) {
+        Jwt user=delegatedUser(request,decoder,audience);
+        return user!=null && !"ai-service".equals(exchanged.getSubject())
+            && Objects.equals(user.getSubject(),exchanged.getSubject()) ? user : null;
     }
     static void failure(ObjectMapper json,HttpServletRequest r,HttpServletResponse s,int status,String code) throws IOException {
         s.setStatus(status);s.setContentType("application/problem+json");

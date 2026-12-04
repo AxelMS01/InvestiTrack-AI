@@ -7,7 +7,7 @@ export function SourceCards({ sources }: { sources: AssistantSource[] }) {
     <section aria-label="Fuentes y documentos de respaldo">
       <h2 className="section-title mb-4">Fuentes y documentos de respaldo</h2>
       <p className="mb-4 text-xs leading-6 text-muted">
-        Archivos registrados en el repositorio de demostración y accesibles desde tu cuenta.
+        Documentos accesibles desde tu cuenta; abre cada archivo para revisar el respaldo.
       </p>
       {!sources.length && <p className="text-sm text-muted">Esta respuesta no utilizó fuentes.</p>}
       <div className="space-y-3">

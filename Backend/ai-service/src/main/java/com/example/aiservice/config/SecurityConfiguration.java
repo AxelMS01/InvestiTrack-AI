@@ -14,6 +14,18 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.filter.OncePerRequestFilter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import com.example.aiservice.client.IdentityServiceClient;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.HttpClientErrorException;
 
 /**
  * Secures the AI service with the same OAuth2/JWT configuration used by the
@@ -32,7 +44,7 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, IdentityServiceClient identities) throws Exception {
         http
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .csrf(csrf -> csrf.disable())
@@ -40,18 +52,35 @@ public class SecurityConfiguration {
                 .requestMatchers("/api/v1/ai/health")
                 .permitAll()
                 .requestMatchers(
-                    "/actuator/health",
-                    "/actuator/health/**",
-                    "/actuator/info",
-                    "/swagger-ui/**",
-                    "/swagger-ui.html",
-                    "/v3/api-docs/**"
+                    "/actuator/health/liveness",
+                    "/actuator/health/readiness"
                 ).permitAll()
+                .requestMatchers("/actuator/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").denyAll()
                 .anyRequest().authenticated()
             )
             .oauth2ResourceServer(oauth2 -> oauth2
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
-            );
+            )
+            .addFilterAfter(new OncePerRequestFilter() {
+                @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                                                           FilterChain chain) throws ServletException, IOException {
+                    var auth = SecurityContextHolder.getContext().getAuthentication();
+                    if (request.getRequestURI().startsWith("/api/v1/ai/")
+                            && !request.getRequestURI().equals("/api/v1/ai/health")
+                            && auth instanceof JwtAuthenticationToken jwt) {
+                        try {
+                            identities.applicationId(jwt.getToken().getTokenValue());
+                        } catch (ResponseStatusException | HttpClientErrorException.Forbidden denied) {
+                            response.setStatus(403);
+                            return;
+                        } catch (RuntimeException unavailable) {
+                            response.setStatus(503);
+                            return;
+                        }
+                    }
+                    chain.doFilter(request, response);
+                }
+            }, AnonymousAuthenticationFilter.class);
         return http.build();
     }
 

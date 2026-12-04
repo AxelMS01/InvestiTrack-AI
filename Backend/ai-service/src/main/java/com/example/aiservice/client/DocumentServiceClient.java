@@ -93,6 +93,7 @@ public class DocumentServiceClient {
         Map<String, Object> latest = getDocument(documentId);
         requireCurrent(latest, documentVersion, expected.accessVersion());
         requireSourceAccess(callerAuthorization, subjectId, documentId, expected);
+        CallerToolContext.markRetrieved(documentId);
         return content;
     }
 
@@ -102,6 +103,8 @@ public class DocumentServiceClient {
         RestClient sourceClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .defaultHeader("X-Delegated-Authorization", callerAccessToken.startsWith("Bearer ")
+                        ? callerAccessToken : "Bearer " + callerAccessToken)
                 .build();
         Map<String, Object> response = sourceClient.post()
                 .uri("/internal/v1/documents/{id}/source-validation", documentId)
@@ -131,9 +134,9 @@ public class DocumentServiceClient {
         }
     }
 
-    private static void requireCurrent(Map<String, Object> metadata, int version, long accessVersion) {
+    static void requireCurrent(Map<String, Object> metadata, int version, long accessVersion) {
         if (!"AVAILABLE".equals(metadata.get("status"))
-                || !Objects.equals(number(metadata.get("documentVersion")), version)
+                || !Objects.equals(number(metadata.get("documentVersion")), (long) version)
                 || !Objects.equals(number(metadata.get("accessVersion")), accessVersion)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "The document is no longer available at the authorized version.");

@@ -1,9 +1,12 @@
 package com.example.aiservice.api;
 
 import com.example.aiservice.client.DocumentServiceClient;
+import com.example.aiservice.client.IdentityServiceClient;
 import com.example.aiservice.config.CallerToolContext;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -18,6 +21,7 @@ import reactor.core.publisher.Flux;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/api/v1/ai")
@@ -25,13 +29,15 @@ public class ConversationController {
     private final JdbcTemplate jdbc;
     private final ChatClient chat;
     private final DocumentServiceClient documents;
+    private final IdentityServiceClient identities;
     @Value("${spring.ai.google.genai.chat.model}")
     private String model;
 
-    public ConversationController(JdbcTemplate jdbc, ChatClient chat, DocumentServiceClient documents) {
+    public ConversationController(JdbcTemplate jdbc, ChatClient chat, DocumentServiceClient documents, IdentityServiceClient identities) {
         this.jdbc = jdbc;
         this.chat = chat;
         this.documents = documents;
+        this.identities = identities;
     }
 
     @GetMapping("/health")
@@ -87,13 +93,15 @@ public class ConversationController {
         List<Map<String, Object>> items = jdbc.queryForList(
                 "select id, role, content, created_at as \"createdAt\" from ai_messages where conversation_id=? order by created_at",
                 conversationId);
+        String resolvedSubjectId = null;
         for (Map<String, Object> item : items) {
             if ("assistant".equals(item.get("role"))) {
                 List<Map<String, Object>> sources = jdbc.queryForList(
                         "select id, document_id as \"documentId\", source_title as title, excerpt, document_version as version " +
                                 "from ai_source_references where message_id=?",
                         item.get("id"));
-                if (sourcesCurrent(sources, jwt.getTokenValue(), subjectId(jwt))) {
+                if (!sources.isEmpty() && resolvedSubjectId == null) resolvedSubjectId = subjectId(jwt);
+                if (sources.isEmpty() || sourcesCurrent(sources, jwt.getTokenValue(), resolvedSubjectId)) {
                     item.put("sources", sources);
                 } else {
                     item.put("content", "La respuesta se ocultó porque el acceso a una de sus fuentes cambió.");
@@ -135,20 +143,22 @@ public class ConversationController {
                 documents.listDocuments(input.projectId(), input.proposalId()), jwt.getTokenValue(), subjectId);
         List<Map<String, Object>> references = retrieved.sources();
         Map<String, Object> toolContext = toolContext(jwt, subjectId, references);
+        List<Message> history = safeHistory(jwt, conversationId);
         UUID userMessageId = saveMessage(conversationId, "user", input.question());
         String userPrompt = prompt(input, references);
         String answer;
         try {
             answer = chat.prompt()
                     .toolContext(toolContext)
-                    .advisors(advisors -> advisors.param(ChatMemory.CONVERSATION_ID, conversationId.toString()))
+                    .messages(history)
                     .user(userPrompt)
                     .call()
                     .content();
         } catch (RuntimeException ex) {
             throw new org.springframework.web.server.ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY, "Gemini request failed (" + ex.getClass().getSimpleName() + ").", ex);
+                    providerStatus(ex), "The AI provider could not complete the request.");
         }
+        references = retrievedReferences(references, toolContext);
         revalidateSources(references, jwt.getTokenValue(), subjectId);
         UUID assistantMessageId = saveMessage(conversationId, "assistant", answer);
         saveSources(conversationId, assistantMessageId, references);
@@ -163,33 +173,10 @@ public class ConversationController {
     @PostMapping(value = "/conversations/{conversationId}/questions:stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> askStream(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID conversationId,
                                                     @RequestBody Question input) {
-        requireOwned(conversationId, jwt.getSubject());
-        validate(input);
-        String subjectId = subjectId(jwt);
-        RetrievedSources retrieved = sourceMetadata(
-                documents.listDocuments(input.projectId(), input.proposalId()), jwt.getTokenValue(), subjectId);
-        List<Map<String, Object>> references = retrieved.sources();
-        Map<String, Object> toolContext = toolContext(jwt, subjectId, references);
-        saveMessage(conversationId, "user", input.question());
-        StringBuilder answer = new StringBuilder();
-        return chat.prompt()
-                .toolContext(toolContext)
-                .advisors(advisors -> advisors.param(ChatMemory.CONVERSATION_ID, conversationId.toString()))
-                .user(prompt(input, references))
-                .stream()
-                .content()
-                .doOnNext(answer::append)
-                .map(token -> ServerSentEvent.<String>builder(token).build())
-                .doOnComplete(() -> {
-                    revalidateSources(references, jwt.getTokenValue(), subjectId);
-                    UUID assistantMessageId = saveMessage(conversationId, "assistant", answer.toString());
-                    saveSources(conversationId, assistantMessageId, references);
-                    touch(conversationId);
-                })
-                .onErrorResume(RuntimeException.class, ex -> Flux.just(
-                        ServerSentEvent.<String>builder(
-                                "[ERROR] Gemini request failed (" + ex.getClass().getSimpleName() + ").").build()))
-                .concatWith(Flux.just(ServerSentEvent.<String>builder("[DONE]").build()));
+        // Do not emit content before source access has been revalidated.
+        Map<String, Object> answer = ask(jwt, conversationId, input);
+        return Flux.just(ServerSentEvent.<String>builder(answer.get("text").toString()).build(),
+                ServerSentEvent.<String>builder("[DONE]").build());
     }
 
     @GetMapping("/sources/{sourceReferenceId}")
@@ -292,7 +279,26 @@ public class ConversationController {
         return Map.of(
                 CallerToolContext.AUTHORIZATION, jwt.getTokenValue(),
                 CallerToolContext.SUBJECT_ID, subjectId,
-                CallerToolContext.AUTHORIZED_DOCUMENTS, allowedDocuments);
+                CallerToolContext.AUTHORIZED_DOCUMENTS, allowedDocuments,
+                CallerToolContext.RETRIEVED_DOCUMENTS, ConcurrentHashMap.<String>newKeySet());
+    }
+
+    private List<Message> safeHistory(Jwt jwt, UUID conversationId) {
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) messages(jwt, conversationId).get("items");
+        int first = Math.max(0, items.size() - 20);
+        List<Message> history = new ArrayList<>();
+        for (Map<String, Object> item : items.subList(first, items.size())) {
+            String content = Objects.toString(item.get("content"), "");
+            if ("user".equals(item.get("role"))) history.add(new UserMessage(content));
+            else if ("assistant".equals(item.get("role"))) history.add(new AssistantMessage(content));
+        }
+        return history;
+    }
+
+    private List<Map<String, Object>> retrievedReferences(List<Map<String, Object>> sources, Map<String, Object> context) {
+        Set<?> retrieved = (Set<?>) context.get(CallerToolContext.RETRIEVED_DOCUMENTS);
+        return sources.stream().filter(source -> retrieved.contains(source.get("documentId"))).toList();
     }
 
     private void revalidateSources(List<Map<String, Object>> sources, String userAccessToken, String subjectId) {
@@ -339,12 +345,17 @@ public class ConversationController {
     }
 
     private String subjectId(Jwt jwt) {
-        String subjectId = jwt.getClaimAsString("user_id");
-        if (subjectId == null || subjectId.isBlank()) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    HttpStatus.FORBIDDEN, "A signed delegated user ID is required for document access.");
+        return identities.applicationId(jwt.getTokenValue());
+    }
+
+    static HttpStatus providerStatus(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof com.google.genai.errors.ApiException api) {
+                if (api.code() == 429) return HttpStatus.TOO_MANY_REQUESTS;
+                if (api.code() == 503 || api.code() == 504) return HttpStatus.SERVICE_UNAVAILABLE;
+            }
         }
-        return subjectId;
+        return HttpStatus.BAD_GATEWAY;
     }
 
     private static long number(Object value) {

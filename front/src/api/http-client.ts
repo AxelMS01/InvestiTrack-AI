@@ -62,6 +62,7 @@ export async function apiResponse(path: string, init?: RequestInit): Promise<Res
       412: 'El registro cambió. Actualiza los datos e inténtalo de nuevo.',
       422: 'Revisa los datos ingresados.',
       503: 'El servicio no está disponible en este momento.',
+      502: 'El proveedor de inteligencia artificial no pudo responder. Inténtalo más tarde.',
       429: 'Hay demasiadas solicitudes. Inténtalo en unos momentos.',
       409: 'El registro cambió. Actualiza los datos e inténtalo de nuevo.',
     };
