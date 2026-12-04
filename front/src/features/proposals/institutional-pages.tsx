@@ -341,7 +341,20 @@ export function InstitutionalProposalPage({ history = false }: { history?: boole
         </>
       ) : (
         <>
-          <p className="whitespace-pre-wrap">{item.abstract}</p>
+          <dl className="space-y-3">
+            {([
+              ['Resumen', item.abstract],
+              ['Planteamiento del problema', item.researchProblem],
+              ['Metodolog?a', item.methodology],
+              ['Resultados esperados', item.expectedResults],
+              ['Duraci?n estimada', item.estimatedDurationMonths == null ? null : `${item.estimatedDurationMonths} meses`],
+            ] as const).map(([label, value]) => (
+              <div key={label}>
+                <dt className="font-semibold">{label}</dt>
+                <dd className="whitespace-pre-wrap">{value || 'No especificado'}</dd>
+              </div>
+            ))}
+          </dl>
           <ul>
             {item.objectives.map((objective, index) => (
               <li key={index}>
@@ -393,9 +406,7 @@ export function InstitutionalProposalPage({ history = false }: { history?: boole
                   Ver proyecto generado
                 </Link>
               ) : (
-                <Link className="underline" to="/proyectos">
-                  Consultar proyectos generados
-                </Link>
+                'Proyecto pendiente de generaci?n. Vuelve a consultar m?s tarde.'
               )}
             </p>
           )}
@@ -467,7 +478,6 @@ function Coordination({
   );
   const active =
     assignments.data?.filter(({ status }) => !['REVOKED', 'DECLINED'].includes(status)) ?? [];
-  const completed = active.length > 0 && active.every(({ status }) => status === 'COMPLETED');
   const busy =
     assign.isPending ||
     start.isPending ||
@@ -541,7 +551,7 @@ function Coordination({
             <>
               <button
                 className="btn-primary"
-                disabled={!active.length || busy}
+                disabled={busy}
                 onClick={() => start.mutate()}
               >
                 Iniciar evaluación
@@ -586,8 +596,7 @@ function Coordination({
               </li>
             ))}
           </ul>
-          {item.status === 'UNDER_REVIEW' &&
-            (completed ? (
+          {item.status === 'UNDER_REVIEW' && (
               <form
                 className="space-y-3"
                 onSubmit={(event) => {
@@ -604,14 +613,12 @@ function Coordination({
                   <input className="input" type="date" name="end" required />
                 </label>
                 <Field name="reason" label="Justificación de aprobación" maxLength={2000} />
-                <button className="btn-primary" disabled={busy || Boolean(evaluations.error)}>
+                <button className="btn-primary" disabled={busy}>
                   Aprobar propuesta
                 </button>
               </form>
-            ) : (
-              <p>La aprobación requiere que los evaluadores envíen sus dictámenes.</p>
-            ))}
-          {item.status === 'UNDER_REVIEW' && completed && (
+          )}
+          {item.status === 'UNDER_REVIEW' && (
             <Form
               label="Registrar decisión sin aprobación"
               submit={decide.mutate}
