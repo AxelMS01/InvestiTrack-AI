@@ -342,13 +342,20 @@ export function InstitutionalProposalPage({ history = false }: { history?: boole
       ) : (
         <>
           <dl className="space-y-3">
-            {([
-              ['Resumen', item.abstract],
-              ['Planteamiento del problema', item.researchProblem],
-              ['Metodolog?a', item.methodology],
-              ['Resultados esperados', item.expectedResults],
-              ['Duraci?n estimada', item.estimatedDurationMonths == null ? null : `${item.estimatedDurationMonths} meses`],
-            ] as const).map(([label, value]) => (
+            {(
+              [
+                ['Resumen', item.abstract],
+                ['Planteamiento del problema', item.researchProblem],
+                ['Metodolog?a', item.methodology],
+                ['Resultados esperados', item.expectedResults],
+                [
+                  'Duraci?n estimada',
+                  item.estimatedDurationMonths == null
+                    ? null
+                    : `${item.estimatedDurationMonths} meses`,
+                ],
+              ] as const
+            ).map(([label, value]) => (
               <div key={label}>
                 <dt className="font-semibold">{label}</dt>
                 <dd className="whitespace-pre-wrap">{value || 'No especificado'}</dd>
@@ -549,11 +556,7 @@ function Coordination({
           ))}
           {item.status === 'SUBMITTED' && (
             <>
-              <button
-                className="btn-primary"
-                disabled={busy}
-                onClick={() => start.mutate()}
-              >
+              <button className="btn-primary" disabled={busy} onClick={() => start.mutate()}>
                 Iniciar evaluación
               </button>
               <details>
@@ -597,26 +600,26 @@ function Coordination({
             ))}
           </ul>
           {item.status === 'UNDER_REVIEW' && (
-              <form
-                className="space-y-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  approve.mutate(new FormData(event.currentTarget));
-                }}
-              >
-                <label className="field-label">
-                  Inicio del proyecto (opcional)
-                  <input className="input" type="date" name="start" />
-                </label>
-                <label className="field-label">
-                  Fin previsto del proyecto
-                  <input className="input" type="date" name="end" required />
-                </label>
-                <Field name="reason" label="Justificación de aprobación" maxLength={2000} />
-                <button className="btn-primary" disabled={busy}>
-                  Aprobar propuesta
-                </button>
-              </form>
+            <form
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                approve.mutate(new FormData(event.currentTarget));
+              }}
+            >
+              <label className="field-label">
+                Inicio del proyecto (opcional)
+                <input className="input" type="date" name="start" />
+              </label>
+              <label className="field-label">
+                Fin previsto del proyecto
+                <input className="input" type="date" name="end" required />
+              </label>
+              <Field name="reason" label="Justificación de aprobación" maxLength={2000} />
+              <button className="btn-primary" disabled={busy}>
+                Aprobar propuesta
+              </button>
+            </form>
           )}
           {item.status === 'UNDER_REVIEW' && (
             <Form
