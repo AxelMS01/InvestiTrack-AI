@@ -88,6 +88,8 @@ describe('V2 · unidades, incorporación y evidencias', () => {
     ).toThrow('vigente');
     await authApi.demoLogin('u8');
     expect((await projectsApi.detail('p1')).id).toBe('p1');
+    expect((await projectsApi.list()).map((project) => project.id)).toContain('p1');
+    expect((await projectsApi.list()).map((project) => project.id)).not.toContain('p2');
     expect(demoActivities.detail('a1').activity.id).toBe('a1');
     await expect(demoDocuments.download('demo-field-file-3')).resolves.toMatchObject({
       name: 'demo-field-file-3.pdf',

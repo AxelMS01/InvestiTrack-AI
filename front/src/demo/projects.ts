@@ -54,6 +54,7 @@ export const demoProjects = {
       .filter((project) => canReadProject(user, project))
       .map((project) => ({
         ...project,
+        lead: data.users.find((account) => account.id === project.leadId)?.name ?? project.lead,
         members: project.members?.map((member) => ({
           ...member,
           name: data.users.find((account) => account.id === member.userId)?.name,
